@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Settings, Store, QrCode, Building2, Save, Check, Database, RefreshCw, Printer, Wifi } from 'lucide-react';
+import { Settings, Store, QrCode, Building2, Save, Check, Database, RefreshCw, Printer, Wifi, Loader2 } from 'lucide-react';
 import { StoreSettings } from '../types';
 import { getStoreSettings, saveStoreSettings, performCloudSync, getSyncUrl, POS_UPDATE_EVENT } from '../lib/storage';
 import {
@@ -83,6 +83,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onSettingsUpdated 
   const [printMsg, setPrintMsg] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   const printerMethod: PrinterMethod = getPrinterMethod(settings);
   const [isConnecting, setIsConnecting] = useState(false);
+  const [isTestPrinting, setIsTestPrinting] = useState(false);
 
   const handleConnectPrinter = async () => {
     setPrintMsg(null);
@@ -103,6 +104,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onSettingsUpdated 
 
   const handleTestPrint = async () => {
     setPrintMsg(null);
+    setIsTestPrinting(true);
     try {
       await printLines(testLines, settings);
       if (isDirectMethod(printerMethod)) setPrintMsg({ type: 'success', msg: 'Data struk uji terkirim ke printer.' });
@@ -110,6 +112,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onSettingsUpdated 
       if (err?.name !== 'NotFoundError') {
         setPrintMsg({ type: 'error', msg: err?.message || 'Gagal mencetak.' });
       }
+    } finally {
+      setIsTestPrinting(false);
     }
   };
 
@@ -117,8 +121,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onSettingsUpdated 
     setIsSyncing(true);
     setSyncStatusMsg(null);
     saveForm(); // simpan isian terbaru (mis. token) dulu
-    const res = await performCloudSync();
-    setIsSyncing(false);
+    let res: Awaited<ReturnType<typeof performCloudSync>>;
+    try {
+      res = await performCloudSync();
+    } catch (err) {
+      res = { success: false, message: err instanceof Error ? err.message : 'Sinkronisasi gagal. Coba lagi.', syncedCount: 0 };
+    } finally {
+      setIsSyncing(false);
+    }
     if (res.success) {
       setSyncStatusMsg({ type: 'success', msg: res.message });
     } else {
@@ -463,20 +473,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onSettingsUpdated 
               <button
                 type="button"
                 onClick={handleConnectPrinter}
-                disabled={isConnecting || !isPrinterMethodSupported(printerMethod)}
+                disabled={isConnecting || isTestPrinting || !isPrinterMethodSupported(printerMethod)}
+                aria-busy={isConnecting}
                 className="py-1.5 px-3 bg-[#3E2723] hover:bg-[#5D4037] text-white font-bold rounded text-xs flex items-center gap-1.5 uppercase transition-all disabled:opacity-50"
               >
-                <Printer className="w-3.5 h-3.5" />
+                {isConnecting ? <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Printer className="w-3.5 h-3.5" />}
                 <span>{isConnecting ? 'Menghubungkan...' : 'Hubungkan Printer'}</span>
               </button>
             )}
             <button
               type="button"
               onClick={handleTestPrint}
-              className="py-1.5 px-3 bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] font-bold rounded text-xs border border-[#D7CCC8] flex items-center gap-1.5 uppercase transition-all"
+              disabled={isTestPrinting || isConnecting}
+              aria-busy={isTestPrinting}
+              className="py-1.5 px-3 bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] font-bold rounded text-xs border border-[#D7CCC8] flex items-center gap-1.5 uppercase transition-all disabled:opacity-50"
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Tes Printer</span>
+              {isTestPrinting ? <Loader2 className="w-3.5 h-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Printer className="w-3.5 h-3.5" />}
+              <span>{isTestPrinting ? 'Mencetak...' : 'Tes Printer'}</span>
             </button>
             </div>
           </div>
@@ -558,9 +571,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ onSettingsUpdated 
                 type="button"
                 onClick={handleTestSync}
                 disabled={isSyncing}
+                aria-busy={isSyncing}
                 className="py-1.5 px-3 bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] font-bold rounded text-xs border border-[#D7CCC8] flex items-center gap-1.5 uppercase transition-all disabled:opacity-50"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin motion-reduce:animate-none' : ''}`} />
                 <span>{isSyncing ? 'Menghubungkan...' : 'Tes Sync Sekarang'}</span>
               </button>
             </div>

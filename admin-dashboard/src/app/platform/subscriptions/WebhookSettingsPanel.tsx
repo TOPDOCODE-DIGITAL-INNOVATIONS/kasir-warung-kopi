@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react'
 import { Check, Copy, KeyRound } from 'lucide-react'
 import { Badge } from '@/components/ui'
+import LoadingSpinner from '@/components/LoadingSpinner'
 import { saveWebhookToken } from './xendit-actions'
 
 type EnvStatus = {
@@ -124,15 +125,16 @@ export default function WebhookSettingsPanel({
                       <button
                         type="submit"
                         disabled={pending}
-                        className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                        aria-busy={pending}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
                       >
-                        {pending ? 'Menyimpan...' : 'Simpan Token'}
+                        {pending && <LoadingSpinner label="Menyimpan token..." className="[&_svg]:h-3.5 [&_svg]:w-3.5" />}{pending ? 'Menyimpan...' : 'Simpan Token'}
                       </button>
                       <button
                         type="button"
                         disabled={pending}
                         onClick={() => setEditingEnv(null)}
-                        className="rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                        className="rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                       >
                         Batal
                       </button>

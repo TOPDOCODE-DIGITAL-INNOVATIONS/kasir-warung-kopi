@@ -59,7 +59,8 @@ function downloadFile(content: string, type: string, filename: string) {
   a.href = url;
   a.download = filename;
   a.click();
-  URL.revokeObjectURL(url);
+  // Safari/iPad butuh jeda sebelum URL blob dicabut agar unduhan tidak gagal.
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export const ReportsScreen: React.FC<ReportsScreenProps> = ({ activeCashier }) => {
@@ -144,8 +145,14 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({ activeCashier }) =
 
   const handleSyncNow = async () => {
     setIsSyncing(true);
-    const res = await performCloudSync();
-    setIsSyncing(false);
+    let res: Awaited<ReturnType<typeof performCloudSync>>;
+    try {
+      res = await performCloudSync();
+    } catch (err) {
+      res = { success: false, message: err instanceof Error ? err.message : 'Sinkronisasi gagal. Coba lagi.', syncedCount: 0 };
+    } finally {
+      setIsSyncing(false);
+    }
     setNotice({ type: res.success ? 'success' : 'error', msg: res.message });
     loadData();
   };
@@ -200,12 +207,14 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({ activeCashier }) =
 
         <div className="flex items-center gap-2 flex-wrap">
           <button
+            type="button"
             onClick={handleSyncNow}
             disabled={isSyncing}
+            aria-busy={isSyncing}
             className="py-1.5 px-3 bg-[#EFEBE9] hover:bg-[#D7CCC8] text-[#3E2723] border border-[#D7CCC8] font-bold rounded text-xs flex items-center gap-1.5 transition-all uppercase shadow-xs disabled:opacity-50"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-            <span>Sync {unsyncedCount > 0 ? `(${unsyncedCount})` : ''}</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin motion-reduce:animate-none' : ''}`} />
+            <span>{isSyncing ? 'Menyinkronkan...' : `Sync${unsyncedCount > 0 ? ` (${unsyncedCount})` : ''}`}</span>
           </button>
 
           {isOwner && (

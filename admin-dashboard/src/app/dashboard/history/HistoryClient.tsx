@@ -232,8 +232,9 @@ export default function HistoryClient({
             {editing && (
               <button
                 type="button"
+                disabled={loading}
                 onClick={() => setEditing(null)}
-                className="px-4 py-2 text-sm font-semibold text-gray-700 bg-white border border-gray-200 rounded-xl"
+                className="px-4 py-2 text-sm font-semibold text-gray-700 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 disabled:opacity-50"
               >
                 Batal
               </button>
@@ -241,9 +242,10 @@ export default function HistoryClient({
             <button
               type="submit"
               disabled={loading}
-              className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl disabled:opacity-50 transition-colors"
+              aria-busy={loading && operationKey === 'save'}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl disabled:opacity-50 transition-colors"
             >
-              {loading && operationKey === 'save' && <LoadingSpinner className="mr-2" />}{loading && operationKey === 'save' ? 'Menyimpan...' : 'Simpan'}
+              {loading && operationKey === 'save' && <LoadingSpinner label="Menyimpan data..." />}{loading && operationKey === 'save' ? 'Menyimpan...' : 'Simpan'}
             </button>
           </div>
         </form>
@@ -287,25 +289,31 @@ export default function HistoryClient({
                     <td className="px-4 py-3 text-right whitespace-nowrap">{rupiah(e.expenses)}</td>
                     <td className="px-2 py-3 whitespace-nowrap text-right">
                       <button
+                        type="button"
                         title="Ubah"
+                        aria-label={`Ubah data ${formatPeriod(e)}`}
+                        disabled={loading}
                         onClick={() => {
                           setEditing(e)
                           setSaved(null)
                           setError(null)
                         }}
-                        className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-700"
+                        className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-700 disabled:opacity-40"
                       >
                         <Edit className="w-4 h-4" />
                       </button>
                       <button
+                        type="button"
                         title="Hapus"
+                        aria-label={`Hapus data ${formatPeriod(e)}`}
+                        aria-busy={loading && operationKey === e.id}
                         disabled={loading}
                         onClick={() => {
                           if (confirm(`Hapus data ${formatPeriod(e)}?`)) run(() => deleteSummary(e.id), e.id)
                         }}
-                        className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600"
+                        className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        {loading && operationKey === e.id ? <LoadingSpinner label="Menghapus data..." /> : <Trash2 className="w-4 h-4" />}
                       </button>
                     </td>
                   </tr>

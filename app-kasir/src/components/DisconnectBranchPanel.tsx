@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { LogOut, Store } from 'lucide-react';
+import { Loader2, LogOut, Store } from 'lucide-react';
 import { disconnectBlocker, disconnectDevice, getConnectedBranch, hasPendingPush, performCloudSync } from '../lib/storage';
 
 /** Info cabang yang terhubung + "Keluar dari Cabang" (Owner, PIN, setelah semua data terkirim). */
@@ -19,6 +19,8 @@ export function DisconnectBranchPanel() {
       if (hasPendingPush()) await performCloudSync();
       const res = disconnectDevice(pin);
       if (!res.ok) setMessage(res.message);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Data belum berhasil dikirim. Periksa koneksi lalu coba lagi.');
     } finally {
       setBusy(false);
       setPin('');
@@ -51,12 +53,13 @@ export function DisconnectBranchPanel() {
             onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} placeholder="PIN Owner" aria-label="PIN Owner"
             className="w-full rounded border border-[#D7CCC8] px-3 py-1.5 text-sm" required />
           <div className="flex gap-2">
-            <button type="submit" disabled={busy || pin.length < 4}
-              className="rounded bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50">
+            <button type="submit" disabled={busy || pin.length < 4} aria-busy={busy}
+              className="inline-flex items-center gap-1.5 rounded bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50">
+              {busy && <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
               {busy ? 'Mengirim data...' : 'Ya, Keluar'}
             </button>
-            <button type="button" onClick={() => { setOpen(false); setPin(''); setMessage(''); }}
-              className="rounded px-3 py-1.5 text-xs font-bold text-stone-600 hover:bg-stone-100">Batal</button>
+            <button type="button" disabled={busy} onClick={() => { setOpen(false); setPin(''); setMessage(''); }}
+              className="rounded px-3 py-1.5 text-xs font-bold text-stone-600 hover:bg-stone-100 disabled:opacity-50">Batal</button>
           </div>
           {message && <p role="alert" className="text-xs font-medium text-rose-700">{message}</p>}
         </form>

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Wallet, Plus, Pencil, Trash2, CalendarDays, CalendarRange, FileDown } from 'lucide-react';
+import { Wallet, Plus, Pencil, Trash2, CalendarDays, CalendarRange, FileDown, Loader2 } from 'lucide-react';
 import { printExpenseReport } from '../../../shared/expense-report';
 import { RupiahInput } from './RupiahInput';
 import ExpenseProductPicker from './ExpenseProductPicker';
@@ -455,8 +455,8 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ activeCashier, a
               />
             </div>
             <div className="flex flex-wrap items-center gap-3 text-xs text-stone-600">
-              <button type="button" disabled={exporting || dailyGroups.length + monthly.length === 0} onClick={exportPdf} title="Ekspor sesuai bulan dipilih. Pada dialog cetak, pilih Simpan sebagai PDF."
-                className="inline-flex items-center gap-1.5 rounded border border-[#D7CCC8] bg-white px-2.5 py-1.5 text-xs font-bold text-[#5D4037] hover:bg-[#FAF8F6] disabled:opacity-40"><FileDown className="h-3.5 w-3.5" />{exporting ? 'Menyiapkan...' : 'Ekspor PDF'}</button>
+              <button type="button" disabled={exporting || dailyGroups.length + monthly.length === 0} onClick={exportPdf} aria-busy={exporting} title="Ekspor sesuai bulan dipilih. Pada dialog cetak, pilih Simpan sebagai PDF."
+                className="inline-flex items-center gap-1.5 rounded border border-[#D7CCC8] bg-white px-2.5 py-1.5 text-xs font-bold text-[#5D4037] hover:bg-[#FAF8F6] disabled:opacity-40">{exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <FileDown className="h-3.5 w-3.5" />}{exporting ? 'Menyiapkan...' : 'Ekspor PDF'}</button>
               <span>
               Total {formatMonthLabel(month)}:{' '}
               <strong className="text-rose-700">{formatIDR(dailyTotal + monthlyTotal)}</strong>

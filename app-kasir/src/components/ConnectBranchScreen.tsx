@@ -47,6 +47,7 @@ export function ConnectBranchScreen() {
   const [devicePin, setDevicePin] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [pickedBranch, setPickedBranch] = useState<string | null>(null);
   const started = useRef(false);
 
   /** Simpan koneksi lalu tarik/kirim data cabang. */
@@ -123,7 +124,7 @@ export function ConnectBranchScreen() {
       case 'branches':
         return (
           <div className="space-y-3">
-            <button type="button" onClick={() => setStep({ kind: 'choose' })} className="flex items-center gap-1 text-sm text-[#5D4037] hover:underline">
+            <button type="button" disabled={busy} onClick={() => setStep({ kind: 'choose' })} className="flex items-center gap-1 text-sm text-[#5D4037] hover:underline disabled:opacity-50">
               <ChevronLeft className="h-4 w-4" aria-hidden="true" />Kembali
             </button>
             {step.branches.length === 0 ? (
@@ -134,10 +135,12 @@ export function ConnectBranchScreen() {
               <ul className="space-y-2" aria-label="Pilih cabang">
                 {step.branches.map((b) => (
                   <li key={b.id}>
-                    <button type="button" disabled={busy}
-                      onClick={() => run(async () => proceed(await selectBranch(step.accessToken, b.id, serverUrl)))}
+                    <button type="button" disabled={busy} aria-busy={busy && pickedBranch === b.id}
+                      onClick={() => { setPickedBranch(b.id); void run(async () => proceed(await selectBranch(step.accessToken, b.id, serverUrl))); }}
                       className="flex w-full items-center gap-3 rounded-xl border border-[#D7CCC8] bg-white px-4 py-3 text-left hover:border-[#3E2723] disabled:opacity-50">
-                      <Store className="h-5 w-5 shrink-0 text-[#3E2723]" aria-hidden="true" />
+                      {busy && pickedBranch === b.id
+                        ? <Loader2 className="h-5 w-5 shrink-0 animate-spin text-[#3E2723] motion-reduce:animate-none" aria-hidden="true" />
+                        : <Store className="h-5 w-5 shrink-0 text-[#3E2723]" aria-hidden="true" />}
                       <span className="min-w-0">
                         <span className="block font-semibold text-[#2C2420]">{b.name}</span>
                         {b.address && <span className="block truncate text-xs text-[#8D6E63]">{b.address}</span>}
@@ -163,7 +166,8 @@ export function ConnectBranchScreen() {
           a.href = URL.createObjectURL(blob);
           a.download = `backup-kasir-lama-${new Date().toISOString().slice(0, 10)}.json`;
           a.click();
-          URL.revokeObjectURL(a.href);
+          // Beri waktu browser (terutama Safari/iPad) memulai unduhan sebelum URL dicabut.
+          setTimeout(() => URL.revokeObjectURL(a.href), 1000);
         };
         return (
           <div className="space-y-4">
@@ -174,11 +178,12 @@ export function ConnectBranchScreen() {
             <button type="button" onClick={download} className="w-full rounded-xl border border-[#D7CCC8] bg-white px-4 py-3 text-sm font-semibold text-[#2C2420] hover:bg-[#FAF7F5]">
               Unduh Backup Data Lama
             </button>
-            <button type="button" className={primary} disabled={busy}
+            <button type="button" className={primary} disabled={busy} aria-busy={busy}
               onClick={() => void run(step.confirm)}>
+              {busy && <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}
               Hapus Data Lama &amp; Lanjutkan
             </button>
-            <button type="button" onClick={() => setStep({ kind: 'choose' })} className="w-full text-sm text-[#5D4037] hover:underline">Batal</button>
+            <button type="button" disabled={busy} onClick={() => setStep({ kind: 'choose' })} className="w-full text-sm text-[#5D4037] hover:underline disabled:opacity-50">Batal</button>
           </div>
         );
       }
@@ -210,7 +215,7 @@ export function ConnectBranchScreen() {
               <label className="block text-sm font-medium text-[#4E342E]">Ulangi PIN
                 <input className={`${input} mt-1`} value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} inputMode="numeric" type="password" maxLength={6} required />
               </label>
-              <button type="submit" className={primary} disabled={busy}>Mulai Kosong</button>
+              <button type="submit" className={primary} disabled={busy} aria-busy={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}Mulai Kosong</button>
             </form>
             {hasLocalOwnerProfile() && (
               <form className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-4" onSubmit={(e) => {
@@ -224,10 +229,10 @@ export function ConnectBranchScreen() {
                 <p className="font-semibold text-amber-900">Kirim data perangkat ini sebagai data cabang</p>
                 <p className="text-xs text-amber-900">Hanya jika menu &amp; karyawan di perangkat ini memang milik cabang {branchName}. Data akan dikirim ke server dan dipakai semua perangkat cabang.</p>
                 <input className={input} value={devicePin} onChange={(e) => setDevicePin(e.target.value.replace(/\D/g, ''))} inputMode="numeric" type="password" maxLength={6} placeholder="PIN Owner perangkat ini" aria-label="PIN Owner perangkat ini" required />
-                <button type="submit" disabled={busy} className="w-full rounded-xl border border-amber-400 bg-white px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50">Kirim Data Perangkat</button>
+                <button type="submit" disabled={busy} aria-busy={busy} className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-400 bg-white px-4 py-2.5 text-sm font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-50">{busy && <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}Kirim Data Perangkat</button>
               </form>
             )}
-            <button type="button" onClick={() => void loadBranchData(branchName)} className="w-full text-sm text-[#5D4037] hover:underline">Muat Ulang dari Server</button>
+            <button type="button" disabled={busy} onClick={() => void loadBranchData(branchName)} className="w-full text-sm text-[#5D4037] hover:underline disabled:opacity-50">Muat Ulang dari Server</button>
           </div>
         );
       }
@@ -250,7 +255,7 @@ export function ConnectBranchScreen() {
             <label className="block text-sm font-medium text-[#4E342E]">Ulangi PIN
               <input className={`${input} mt-1`} value={pin2} onChange={(e) => setPin2(e.target.value.replace(/\D/g, ''))} inputMode="numeric" type="password" maxLength={6} required autoComplete="new-password" />
             </label>
-            <button type="submit" className={primary} disabled={busy}>Simpan &amp; Mulai</button>
+            <button type="submit" className={primary} disabled={busy} aria-busy={busy}>{busy && <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />}Simpan &amp; Mulai</button>
           </form>
         );
       default:
@@ -279,7 +284,7 @@ export function ConnectBranchScreen() {
                 <label className="block text-sm font-medium text-[#4E342E]">Password
                   <input className={`${input} mt-1`} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="current-password" />
                 </label>
-                <button type="submit" className={primary} disabled={busy}>
+                <button type="submit" className={primary} disabled={busy} aria-busy={busy}>
                   {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <LogIn className="h-4 w-4" aria-hidden="true" />}Masuk &amp; Pilih Cabang
                 </button>
                 <a href={googleConnectUrl(serverUrl)} className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#D7CCC8] bg-white px-4 py-3 text-sm font-semibold text-[#2C2420] hover:bg-[#FAF7F5]">
@@ -295,7 +300,7 @@ export function ConnectBranchScreen() {
                   <input className={`${input} mt-1 font-mono`} value={token} onChange={(e) => setToken(e.target.value)} required autoComplete="off" spellCheck={false} placeholder="tempel token dari dashboard" />
                 </label>
                 <p className="text-xs text-[#8D6E63]">Salin dari Dashboard Owner → Cabang &amp; Token, atau buka Link Kasir dari sana.</p>
-                <button type="submit" className={primary} disabled={busy}>
+                <button type="submit" className={primary} disabled={busy} aria-busy={busy}>
                   {busy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <KeyRound className="h-4 w-4" aria-hidden="true" />}Hubungkan
                 </button>
               </form>

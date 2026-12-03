@@ -70,6 +70,7 @@ export default function BookRulesClient({
                   <p className="text-xs text-gray-500">Periode berjalan: {formatRange(current.start, current.end)}</p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => setOpenFor(openFor === b.id ? null : b.id)}
                   className="rounded-xl bg-blue-50 px-3.5 py-2 text-sm font-semibold text-blue-800 ring-1 ring-blue-100 transition-colors hover:bg-blue-100"
                 >
@@ -115,9 +116,10 @@ export default function BookRulesClient({
                   <button
                     type="submit"
                     disabled={loading}
-                    className="px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl disabled:opacity-50 transition-colors"
+                    aria-busy={loading && operationKey === 'save'}
+                    className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl disabled:opacity-50 transition-colors"
                   >
-                    {loading && operationKey === 'save' && <LoadingSpinner className="mr-2" />}{loading && operationKey === 'save' ? 'Menyimpan...' : 'Simpan Aturan'}
+                    {loading && operationKey === 'save' && <LoadingSpinner label="Menyimpan aturan..." />}{loading && operationKey === 'save' ? 'Menyimpan...' : 'Simpan Aturan'}
                   </button>
                 </form>
               )}
@@ -133,16 +135,19 @@ export default function BookRulesClient({
                         </span>
                         <span>{describeRule(r.start_day)}</span>
                         <button
+                          type="button"
                           title="Hapus aturan"
+                          aria-label="Hapus aturan"
+                          aria-busy={loading && operationKey === r.id}
                           disabled={loading}
                           onClick={() => {
                             if (confirm('Hapus aturan ini? Rekap akan dihitung ulang dengan aturan yang tersisa.')) {
                               run(() => deleteBookRule(r.id), r.id)
                             }
                           }}
-                          className="p-1 rounded hover:bg-red-50 text-red-600"
+                          className="p-1 rounded hover:bg-red-50 text-red-600 disabled:opacity-40"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          {loading && operationKey === r.id ? <LoadingSpinner label="Menghapus aturan..." className="[&_svg]:h-3.5 [&_svg]:w-3.5" /> : <Trash2 className="w-3.5 h-3.5" />}
                         </button>
                       </li>
                     ))}

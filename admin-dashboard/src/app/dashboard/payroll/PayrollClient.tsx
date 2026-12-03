@@ -137,7 +137,7 @@ function useSubmit(action: (form: FormData) => Promise<PayrollActionResult>, pre
 function Footer({ pending, onClose, label, pendingLabel, danger = false }: { pending: boolean; onClose: () => void; label: string; pendingLabel: string; danger?: boolean }) {
   return <div className="flex justify-end gap-2 border-t border-gray-100 pt-4">
     <button type="button" disabled={pending} onClick={onClose} className={ui.btnSecondary}>Batal</button>
-    <button type="submit" disabled={pending} className={danger ? ui.btnDanger : ui.btnPrimary}>{pending && <LoadingSpinner />} {pending ? pendingLabel : label}</button>
+    <button type="submit" disabled={pending} className={danger ? ui.btnDanger : ui.btnPrimary}>{pending && <LoadingSpinner />}{pending ? pendingLabel : label}</button>
   </div>
 }
 

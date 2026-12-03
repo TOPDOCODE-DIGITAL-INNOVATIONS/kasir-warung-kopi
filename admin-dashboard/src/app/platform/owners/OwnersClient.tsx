@@ -9,6 +9,7 @@ import FilterForm, { FilterSubmit } from '@/components/FilterForm'
 import SubmitButton from '@/components/SubmitButton'
 import { useDataTransition } from '@/components/DataLoadingContext'
 import { setOwnerStatus } from './actions'
+import LoadingSpinner from '@/components/LoadingSpinner'
 import { Search, Users } from 'lucide-react'
 import { Badge, EmptyState, Notice, filterBar, ui } from '@/components/ui'
 import type { OwnerAccount, OwnerFilters } from './types'
@@ -71,7 +72,8 @@ export default function OwnersClient({ filters, owners, hasNext }: {
   filters: OwnerFilters; owners: OwnerAccount[]; hasNext: boolean
 }) {
   const router = useRouter()
-  const { startTransition } = useDataTransition()
+  const { pending: paging, startTransition } = useDataTransition()
+  const [pageTarget, setPageTarget] = useState<number | null>(null)
   const [selected, setSelected] = useState<OwnerAccount | null>(null)
   const [message, setMessage] = useState('')
 
@@ -80,6 +82,7 @@ export default function OwnersClient({ filters, owners, hasNext }: {
     if (filters.search) params.set('q', filters.search)
     if (filters.status) params.set('status', filters.status)
     setMessage('')
+    setPageTarget(page)
     startTransition(() => router.push(`${route}?${params}`, { scroll: false }))
   }
 
@@ -152,8 +155,8 @@ export default function OwnersClient({ filters, owners, hasNext }: {
           className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 px-5 py-3.5 text-sm text-gray-600">
           <span>Halaman {filters.page}</span>
           <div className="flex gap-2">
-            <button type="button" className={secondary} disabled={filters.page <= 1} onClick={() => changePage(filters.page - 1)}>Sebelumnya</button>
-            <button type="button" className={secondary} disabled={!hasNext} onClick={() => changePage(filters.page + 1)}>Berikutnya</button>
+            <button type="button" className={`${secondary} inline-flex items-center gap-2`} disabled={paging || filters.page <= 1} aria-busy={paging && pageTarget === filters.page - 1} onClick={() => changePage(filters.page - 1)}>{paging && pageTarget === filters.page - 1 && <LoadingSpinner label="Memuat halaman..." />}Sebelumnya</button>
+            <button type="button" className={`${secondary} inline-flex items-center gap-2`} disabled={paging || !hasNext} aria-busy={paging && pageTarget === filters.page + 1} onClick={() => changePage(filters.page + 1)}>{paging && pageTarget === filters.page + 1 && <LoadingSpinner label="Memuat halaman..." />}Berikutnya</button>
           </div>
         </nav>}
       </DataPanel>

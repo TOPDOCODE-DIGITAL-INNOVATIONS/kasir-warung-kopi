@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   X,
   Banknote,
@@ -11,6 +11,7 @@ import {
   Copy,
   Check,
   AlertCircle,
+  Loader2,
 } from 'lucide-react';
 import { RupiahInput } from '../RupiahInput';
 import { PaymentType, StoreSettings, Transaction } from '../../types';
@@ -44,6 +45,9 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   onPaymentSuccess,
 }) => {
   const [selectedPaymentType, setSelectedPaymentType] = useState<PaymentType>('tunai');
+  // Kunci agar ketukan ganda tidak mencatat transaksi dua kali sebelum modal tertutup.
+  const submittingRef = useRef(false);
+  const [submitting, setSubmitting] = useState(false);
 
   // Tunai (Cash) State
   const [cashReceived, setCashReceived] = useState<number>(grandTotal);
@@ -84,12 +88,14 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
   };
 
   const handleCopyText = (text: string, index: number) => {
-    navigator.clipboard.writeText(text);
-    setCopiedBankIndex(index);
-    setTimeout(() => setCopiedBankIndex(null), 2000);
+    navigator.clipboard.writeText(text).then(() => {
+      setCopiedBankIndex(index);
+      setTimeout(() => setCopiedBankIndex(null), 2000);
+    }).catch(() => window.prompt('Salin nomor berikut secara manual:', text));
   };
 
   const handleProcessTransaction = () => {
+    if (submittingRef.current) return;
     if (selectedPaymentType === 'tunai' && cashReceived < grandTotal) {
       alert('Jumlah uang tunai kurang dari total tagihan!');
       return;
@@ -129,7 +135,14 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
       notes: paymentNote.trim() || undefined,
     };
 
-    onPaymentSuccess(newTransaction);
+    submittingRef.current = true;
+    setSubmitting(true);
+    try {
+      onPaymentSuccess(newTransaction);
+    } finally {
+      // Modal biasanya sudah tertutup; bila tetap terbuka (mis. gagal), kasir bisa mencoba lagi.
+      setTimeout(() => { submittingRef.current = false; setSubmitting(false); }, 800);
+    }
   };
 
   return (
@@ -579,15 +592,18 @@ export const PaymentModal: React.FC<PaymentModalProps> = ({
               <button
                 type="button"
                 onClick={handleProcessTransaction}
-                disabled={selectedPaymentType === 'tunai' && cashReceived < grandTotal}
+                disabled={submitting || (selectedPaymentType === 'tunai' && cashReceived < grandTotal)}
+                aria-busy={submitting}
                 className={`w-full py-3.5 px-4 rounded font-black text-sm uppercase tracking-wide shadow transition-all flex items-center justify-center gap-2 ${
                   selectedPaymentType === 'tunai' && cashReceived < grandTotal
                     ? 'bg-stone-200 text-stone-400 cursor-not-allowed'
                     : 'bg-[#2E7D32] hover:bg-[#1B5E20] text-white active:scale-[0.99]'
                 }`}
               >
-                <CheckCircle2 className="w-5 h-5 stroke-[2.5]" />
-                <span>SELESAIKAN PEMBAYARAN</span>
+                {submitting
+                  ? <Loader2 className="w-5 h-5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                  : <CheckCircle2 className="w-5 h-5 stroke-[2.5]" />}
+                <span>{submitting ? 'MEMPROSES...' : 'SELESAIKAN PEMBAYARAN'}</span>
               </button>
             </div>
           </div>

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, type FormEvent } from 'react'
+import LoadingSpinner from '@/components/LoadingSpinner'
 import { updatePlanPrice } from './xendit-actions'
 
 export default function PlanPriceForm({ code, amount }: { code: 'monthly' | 'yearly'; amount: number | null }) {
@@ -40,9 +41,9 @@ export default function PlanPriceForm({ code, amount }: { code: 'monthly' | 'yea
               className="rounded-xl border border-gray-200 bg-gray-50/60 px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 transition-colors hover:border-gray-300 focus:border-blue-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100 mt-1 block w-36"
             />
           </label>
-          <button type="submit" disabled={pending}
-            className="rounded-xl bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors">
-            {pending ? 'Menyimpan...' : 'Simpan'}
+          <button type="submit" disabled={pending} aria-busy={pending}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors">
+            {pending && <LoadingSpinner label="Menyimpan harga..." />}{pending ? 'Menyimpan...' : 'Simpan'}
           </button>
           <button type="button" disabled={pending} onClick={() => setEditing(false)}
             className="rounded-xl border border-gray-200 px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">

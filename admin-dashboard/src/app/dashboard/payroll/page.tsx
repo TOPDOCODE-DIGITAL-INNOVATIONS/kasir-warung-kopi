@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import LoadingLink from '@/components/LoadingLink'
+import FilterForm, { FilterSubmit } from '@/components/FilterForm'
 import { Notice, PageHeader, StatCard, ui } from '@/components/ui'
 import { EMPTY_BUSINESS_ID, getBusinessContext } from '@/lib/business-context'
 import { dayKey, rupiah } from '@/lib/format'
@@ -37,10 +38,10 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
         actions={
           <nav aria-label="Pilih bulan" className="flex items-center gap-1">
             <LoadingLink href={href(shiftPeriod(period, -1))} aria-label="Bulan sebelumnya" className={ui.btnSecondary + ' px-2.5'}><ChevronLeft className="h-4 w-4" /></LoadingLink>
-            <form action="/dashboard/payroll" className="contents">
+            <FilterForm key={period} action="/dashboard/payroll" className="contents">
               <input type="month" name="m" defaultValue={period} aria-label="Bulan gaji" className={ui.inputBare + ' w-auto'} />
-              <button type="submit" className={ui.btnSecondary}>Lihat</button>
-            </form>
+              <FilterSubmit className={ui.btnSecondary}>Lihat</FilterSubmit>
+            </FilterForm>
             <LoadingLink href={href(shiftPeriod(period, 1))} aria-label="Bulan berikutnya" className={ui.btnSecondary + ' px-2.5'}><ChevronRight className="h-4 w-4" /></LoadingLink>
           </nav>
         } />

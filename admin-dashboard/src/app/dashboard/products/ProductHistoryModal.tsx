@@ -75,7 +75,7 @@ export default function ProductHistoryModal({ product, onClose, onRefresh }: { p
   }
 
   return <Modal title="Riwayat Produk" description={`${product.name} · ${product.businessName}`} wide="history" pending={pending} onClose={onClose}
-    footer={<div className="flex flex-wrap justify-end gap-3"><button type="button" disabled={pending || loading} onClick={() => run(syncProductToPos)} className={secondary}>{operation === 'sync' && <LoadingSpinner className="mr-2" />}Kirim Ulang ke Kasir</button><button type="button" disabled={pending} onClick={onClose} className={primary}>Tutup</button></div>}>
+    footer={<div className="flex flex-wrap justify-end gap-3"><button type="button" disabled={pending || loading} onClick={() => run(syncProductToPos)} aria-busy={operation === 'sync'} className={`${secondary} inline-flex items-center gap-2`}>{operation === 'sync' && <LoadingSpinner label="Mengirim ke kasir..." />}{operation === 'sync' ? 'Mengirim...' : 'Kirim Ulang ke Kasir'}</button><button type="button" disabled={pending} onClick={onClose} className={primary}>Tutup</button></div>}>
     <div className="space-y-4 p-5">
       <div><p className="mb-2 text-xs text-gray-500">Ringkasan seluruh riwayat</p>
         <div className="grid grid-cols-2 gap-3 break-words text-sm">
@@ -87,7 +87,7 @@ export default function ProductHistoryModal({ product, onClose, onRefresh }: { p
         <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <label className="min-w-0 text-xs font-medium text-gray-700">Tanggal mulai<input aria-label="Tanggal mulai riwayat" type="date" required value={draft.start} disabled={pending} onChange={e => setDraft({ ...draft, start: e.target.value })} className={`${input} mt-1 min-w-0 text-xs sm:text-sm`} /></label>
           <label className="min-w-0 text-xs font-medium text-gray-700">Tanggal akhir<input aria-label="Tanggal akhir riwayat" type="date" required min={draft.start} max={maxOverviewEnd(draft.start) || undefined} value={draft.end} disabled={pending} onChange={e => setDraft({ ...draft, end: e.target.value })} className={`${input} mt-1 min-w-0 text-xs sm:text-sm`} /></label>
-          <button type="submit" disabled={pending || loading} className={`${primary} col-span-2 sm:col-span-1`}>Terapkan</button>
+          <button type="submit" disabled={pending || loading} aria-busy={loading} className={`${primary} col-span-2 inline-flex items-center justify-center gap-2 sm:col-span-1`}>{loading && <LoadingSpinner label="Memuat riwayat..." />}Terapkan</button>
         </div>
         <p className="text-xs text-gray-500">Default 1 bulan terakhir, maksimal 3 bulan. Filter berlaku pada isi tab; ringkasan di atas tetap seluruh riwayat.</p>
         {filterError && <p role="alert" className="text-xs text-red-600">{filterError}</p>}

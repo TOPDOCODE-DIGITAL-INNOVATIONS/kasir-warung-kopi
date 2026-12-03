@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { Check, Copy, ExternalLink, RefreshCw, CreditCard, Ban, Zap } from 'lucide-react'
 import AdminModal from '@/components/AdminModal'
 import SubmitButton from '@/components/SubmitButton'
+import LoadingSpinner from '@/components/LoadingSpinner'
 import { rupiah } from '@/lib/format'
 import {
   cancelOpenXenditCheckout,
@@ -180,10 +181,11 @@ export default function XenditSubscriptionPanel({
           <button
             type="button"
             disabled={!!pendingAction}
+            aria-busy={pendingAction === 'sync'}
             onClick={() => runAction('sync', () => syncXenditStatus(makeFormData()))}
             className={secondary}
           >
-            <RefreshCw className={`h-4 w-4 ${pendingAction === 'sync' ? 'animate-spin' : ''}`} />
+            {pendingAction === 'sync' ? <LoadingSpinner label="Menyinkronkan status..." /> : <RefreshCw className="h-4 w-4" />}
             {pendingAction === 'sync' ? 'Menyinkronkan...' : 'Cek Status Xendit'}
           </button>
         )}
@@ -192,10 +194,11 @@ export default function XenditSubscriptionPanel({
           <button
             type="button"
             disabled={!!pendingAction}
+            aria-busy={pendingAction === 'simulate'}
             onClick={() => runAction('simulate', () => simulateXenditCycle(makeFormData()))}
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
           >
-            <Zap className="h-4 w-4" />
+            {pendingAction === 'simulate' ? <LoadingSpinner label="Memproses simulasi..." /> : <Zap className="h-4 w-4" />}
             {pendingAction === 'simulate' ? 'Memproses...' : 'Simulasi Bayar Lunas (Test)'}
           </button>
         )}
@@ -204,10 +207,11 @@ export default function XenditSubscriptionPanel({
           <button
             type="button"
             disabled={!!pendingAction}
+            aria-busy={pendingAction === 'cancel'}
             onClick={() => runAction('cancel', () => cancelOpenXenditCheckout(makeFormData()))}
             className={danger}
           >
-            <Ban className="h-4 w-4" />
+            {pendingAction === 'cancel' ? <LoadingSpinner label="Membatalkan checkout..." /> : <Ban className="h-4 w-4" />}
             {pendingAction === 'cancel' ? 'Membatalkan...' : 'Batalkan Checkout'}
           </button>
         )}
@@ -216,10 +220,11 @@ export default function XenditSubscriptionPanel({
           <button
             type="button"
             disabled={!!pendingAction}
+            aria-busy={pendingAction === 'stop'}
             onClick={() => runAction('stop', () => stopXenditAutoRenewal(makeFormData()))}
             className={danger}
           >
-            <Ban className="h-4 w-4" />
+            {pendingAction === 'stop' ? <LoadingSpinner label="Menghentikan perpanjangan..." /> : <Ban className="h-4 w-4" />}
             {pendingAction === 'stop' ? 'Menghentikan...' : 'Hentikan Perpanjangan'}
           </button>
         )}

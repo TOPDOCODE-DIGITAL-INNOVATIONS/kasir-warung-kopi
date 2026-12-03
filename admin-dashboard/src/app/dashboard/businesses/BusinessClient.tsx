@@ -28,9 +28,13 @@ function CopyButton({ text, label }: { text: string; label?: string }) {
       type="button"
       title="Salin"
       onClick={async () => {
-        await navigator.clipboard.writeText(text)
-        setCopied(true)
-        setTimeout(() => setCopied(false), 1500)
+        try {
+          await navigator.clipboard.writeText(text)
+          setCopied(true)
+          setTimeout(() => setCopied(false), 1500)
+        } catch {
+          window.prompt('Salin teks berikut secara manual:', text)
+        }
       }}
       aria-label={label ?? 'Salin'}
       className={label ? 'inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-2 text-xs font-semibold text-gray-700 transition-colors hover:bg-gray-50' : 'rounded-lg p-1.5 text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900'}
@@ -94,6 +98,7 @@ export default function BusinessClient({
             <p className="mt-0.5 text-xs text-gray-500">Setiap cabang punya token sync sendiri.</p>
           </div>
           <button
+            type="button"
             onClick={() => {
               setIsAdding(true)
               setEditingId(null)
@@ -146,20 +151,22 @@ export default function BusinessClient({
               <div className="flex justify-end gap-3 sm:col-span-2">
                 <button
                   type="button"
+                  disabled={loading}
                   onClick={() => {
                     setIsAdding(false)
                     setEditingId(null)
                   }}
-                  className="px-4 py-2 text-sm font-semibold text-gray-700 bg-white border border-gray-200 rounded-xl"
+                  className="px-4 py-2 text-sm font-semibold text-gray-700 bg-white border border-gray-200 rounded-xl hover:bg-gray-50 disabled:opacity-50"
                 >
                   Batal
                 </button>
                 <button
                   type="submit"
                   disabled={loading}
-                  className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl disabled:opacity-50 transition-colors"
+                  aria-busy={loading && operationKey === 'save'}
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl disabled:opacity-50 transition-colors"
                 >
-                  {loading && operationKey === 'save' && <LoadingSpinner className="mr-2" />}{loading && operationKey === 'save' ? 'Menyimpan...' : 'Simpan'}
+                  {loading && operationKey === 'save' && <LoadingSpinner label="Menyimpan cabang..." />}{loading && operationKey === 'save' ? 'Menyimpan...' : 'Simpan'}
                 </button>
               </div>
             </form>
@@ -193,11 +200,12 @@ export default function BusinessClient({
                         <button
                           type="button"
                           aria-label={`Ubah cabang ${b.name}`}
+                          disabled={loading}
                           onClick={() => {
                             setEditingId(b.id)
                             setIsAdding(false)
                           }}
-                          className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-700"
+                          className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-blue-50 hover:text-blue-700 disabled:opacity-40"
                         >
                           <Edit className="w-4 h-4" />
                         </button>
@@ -212,9 +220,10 @@ export default function BusinessClient({
                               run(() => deleteBusiness(b.id), `delete:${b.id}`)
                             }
                           }}
+                          aria-busy={loading && operationKey === `delete:${b.id}`}
                           className="rounded-lg p-2 text-gray-500 transition-colors hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
                         >
-                          <Trash2 className="w-4 h-4" />
+                          {loading && operationKey === `delete:${b.id}` ? <LoadingSpinner label="Menghapus cabang..." /> : <Trash2 className="w-4 h-4" />}
                         </button>
                       </Tooltip>
                     </div>
@@ -246,9 +255,10 @@ export default function BusinessClient({
                                 run(() => regenerateSyncToken(b.id), `token:${b.id}`)
                               }
                             }}
+                            aria-busy={loading && operationKey === `token:${b.id}`}
                             className="rounded-lg p-1.5 text-gray-500 hover:bg-gray-100 hover:text-gray-900 disabled:opacity-40"
                           >
-                            <RotateCw className="w-4 h-4" />
+                            <RotateCw className={`w-4 h-4 ${loading && operationKey === `token:${b.id}` ? 'animate-spin motion-reduce:animate-none' : ''}`} />
                           </button>
                         </Tooltip>
                       </div>

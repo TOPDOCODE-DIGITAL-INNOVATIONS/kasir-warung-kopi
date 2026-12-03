@@ -142,7 +142,7 @@ export default function CapitalClient({ businessId, entries, today }: { business
               </button>
               <button type="submit" disabled={pending}
                 className={ui.btnPrimary}>
-                {pending && <LoadingSpinner />} {pending ? 'Menyimpan...' : 'Simpan'}
+                {pending && <LoadingSpinner />}{pending ? 'Menyimpan...' : 'Simpan'}
               </button>
             </div>
           </form>
