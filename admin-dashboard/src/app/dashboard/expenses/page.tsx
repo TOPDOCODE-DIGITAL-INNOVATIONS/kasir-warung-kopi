@@ -149,6 +149,7 @@ export default async function ExpensesPage({
                 return (
                   <li key={k}>
                     <Link
+                      spinner="none"
                       href={href(active ? '' : k)}
                       aria-current={active ? 'true' : undefined} className={'-mx-2 block rounded-xl px-3 py-2.5 transition-colors ' + (active ? 'bg-red-50 ring-1 ring-red-100' : 'hover:bg-gray-50')}
                     >

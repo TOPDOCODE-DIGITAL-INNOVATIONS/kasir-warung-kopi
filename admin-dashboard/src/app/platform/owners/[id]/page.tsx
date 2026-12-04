@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import LoadingLink from '@/components/LoadingLink'
 import { notFound, unstable_rethrow } from 'next/navigation'
 import { Activity, ArrowLeft, ArrowUpRight, Building2, Clock, Package, Receipt, Wallet } from 'lucide-react'
 import { StatCard, Badge } from '@/components/ui'
@@ -183,8 +184,8 @@ export default async function OwnerDetailPage({ params, searchParams }: {
         {!activity && (page > 1 || hasNext) && <nav aria-label="Halaman cabang" className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 p-4 text-sm text-gray-600">
           <span>Halaman {page}</span>
           <div className="flex gap-2">
-            {page > 1 && <Link href={pageHref(page - 1)} prefetch={false} className={paginationLink}>Sebelumnya</Link>}
-            {hasNext && <Link href={pageHref(page + 1)} prefetch={false} className={paginationLink}>Berikutnya</Link>}
+            {page > 1 && <LoadingLink href={pageHref(page - 1)} prefetch={false} className={`${paginationLink} inline-flex items-center gap-1.5`}>Sebelumnya</LoadingLink>}
+            {hasNext && <LoadingLink href={pageHref(page + 1)} prefetch={false} className={`${paginationLink} inline-flex items-center gap-1.5`}>Berikutnya</LoadingLink>}
           </div>
         </nav>}
       </section>

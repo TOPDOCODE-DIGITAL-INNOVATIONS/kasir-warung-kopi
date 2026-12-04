@@ -1,5 +1,6 @@
 export type OverviewRange = { start: string; end: string }
 export type RankedProduct = { key: string; name: string; qty: number }
+export type PaymentShare = { type: string; total: number; count: number }
 export type OverviewTx = {
   created_at: string; status: string; grand_total: number | string
   overpay_amount?: number | string | null; payment_type?: string | null; debt_status?: string | null
@@ -55,16 +56,23 @@ export function summarizeOverview(range: OverviewRange, transactions: OverviewTx
   const daily = new Map<string, { day: string; sales: number; count: number }>()
   for (let day = range.start; day <= range.end; day = shiftDay(day, 1)) daily.set(day, { day, sales: 0, count: 0 })
   const products = new Map<string, RankedProduct>()
-  let sales = 0, count = 0, unpaidDebt = 0, overpay = 0, totalExpenses = 0
+  const payments = new Map<string, PaymentShare>()
+  let txSales = 0, sales = 0, count = 0, unpaidDebt = 0, overpay = 0, totalExpenses = 0
   for (const tx of transactions) {
     if (tx.status !== 'completed') continue
     const row = daily.get(localDay(tx.created_at))
     if (!row) continue
     const total = number(tx.grand_total)
     sales += total
+    txSales += total
     count++
     row.sales += total
     row.count++
+    const type = tx.payment_type || 'lainnya'
+    const share = payments.get(type) ?? { type, total: 0, count: 0 }
+    share.total += total
+    share.count++
+    payments.set(type, share)
     overpay += number(tx.overpay_amount)
     if (tx.payment_type === 'hutang' && tx.debt_status !== 'paid') unpaidDebt += total
     for (const item of tx.items ?? []) {
@@ -88,8 +96,9 @@ export function summarizeOverview(range: OverviewRange, transactions: OverviewTx
   }
   for (const expense of expenses) if (daily.has(anchor(expense.date))) totalExpenses += number(expense.amount)
   return {
-    sales, count, unpaidDebt, income: sales + overpay, overpay, expenses: totalExpenses,
+    sales, txSales, count, unpaidDebt, income: sales + overpay, overpay, expenses: totalExpenses,
     daily: [...daily.values()],
+    payments: [...payments.values()].sort((a, b) => b.total - a.total || a.type.localeCompare(b.type)),
     topProducts: [...products.values()].sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name, 'id') || a.key.localeCompare(b.key)),
   }
 }

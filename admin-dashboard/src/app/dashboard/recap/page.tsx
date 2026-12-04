@@ -1,8 +1,5 @@
-import DataPanel from '@/components/DataPanel'
-import Link from 'next/link'
-import { ArrowDownLeft, ArrowUpRight } from 'lucide-react'
-import InfoTip from '@/components/InfoTip'
-import { Badge, Notice, PageHeader, Panel, StatCard, ui } from '@/components/ui'
+import LoadingLink from '@/components/LoadingLink'
+import { EdCard, EdHeader, MetricStrip, ShareBar, ed } from '@/components/editorial'
 import { getBusinessContext, EMPTY_BUSINESS_ID } from '@/lib/business-context'
 import { rupiah, dayKey, PAYMENT_LABELS } from '@/lib/format'
 import { anchorDate, formatRange } from '@/lib/book-period'
@@ -178,206 +175,181 @@ export default async function RecapPage({ searchParams }: { searchParams: Promis
   const withPeriod = (path: string) => `${path}?${new URLSearchParams({ p: `${start}_${end}` })}`
 
   const cancelledTotal = cancelled.reduce((s, t) => s + n(t.grand_total), 0)
-  const td = 'px-5 py-2.5 text-right whitespace-nowrap tabular-nums'
+  const td = `${ed.td} whitespace-nowrap text-right`
+  const signed = (v: number) => v < 0 ? `− ${rupiah(-v)}` : rupiah(v)
+
 
   return (
-    <div className="space-y-6">
-      <PageHeader eyebrow="Penjualan & Keuangan" title="Rekap Keuangan"
-        description={<><span className="font-medium text-gray-700">{bizName}</span> · {formatRange(start, end)}</>}
-        actions={<><PeriodSelect options={period.options} value={`${start}_${end}`} /><PrintButton /></>} />
+    <div className="space-y-4">
+      <EdHeader title="Rekap Keuangan" meta={<>{bizName} · {formatRange(start, end)}</>}
+        actions={<><PeriodSelect options={period.options} value={`${start}_${end}`} className={`${ed.input} w-auto pr-8`} /><PrintButton /></>} />
 
-      {loadError && <Notice tone="error">{loadError}</Notice>}
+      {loadError && <p role="alert" className={`${ed.card} px-4 py-3 text-[13px] text-negative`}>{loadError}</p>}
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <StatCard icon={ArrowDownLeft} tone="green" label="Total Pemasukan" value={rupiah(income)}
-          hint={`${done.length.toLocaleString('id-ID')} transaksi · ${activeDays} hari buka`}
-          info="Penjualan kasir + kelebihan bayar + data lama (input manual) pada periode ini. Termasuk bon yang belum dibayar." />
-        <StatCard icon={ArrowUpRight} tone="red" label="Total Pengeluaran" value={rupiah(totalExpenses)} valueClassName="text-red-600"
-          hint={`${expenses.length.toLocaleString('id-ID')} catatan`}
-          info="Semua pengeluaran harian dan bulanan, termasuk data lama manual." />
-        <DataPanel compact className="relative overflow-hidden rounded-2xl bg-espresso-900 p-5 text-white shadow-lg">
-          <div aria-hidden="true" className="pointer-events-none absolute -right-16 -top-16 h-44 w-44 rounded-full bg-champagne/20 blur-3xl" />
-          <div className="relative">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[13px] font-medium text-gray-300">Selisih Pemasukan − Pengeluaran</p>
-              <InfoTip tone="dark" label="Selisih" text="Total pemasukan dikurangi total pengeluaran pada periode ini. Ini bukan laba: belanja stok yang belum terjual ikut dihitung sebagai pengeluaran. Lihat Laba Kotor untuk laba dari penjualan." />
-            </div>
-            <p className={`mt-3 truncate font-display text-[28px] font-semibold tabular-nums ${profit >= 0 ? 'text-champagne' : 'text-red-300'}`}>{rupiah(profit)}</p>
-            <p className="mt-1 text-xs text-gray-400">{profit >= 0 ? 'Pemasukan lebih besar dari pengeluaran' : 'Pengeluaran lebih besar dari pemasukan'}</p>
-          </div>
-        </DataPanel>
-      </div>
+      <MetricStrip label="Ringkasan periode" items={[
+        { label: 'Total pemasukan', value: rupiah(income), note: `${done.length.toLocaleString('id-ID')} transaksi · ${activeDays} hari buka`,
+          info: 'Penjualan kasir + kelebihan bayar + data lama (input manual) pada periode ini. Termasuk bon yang belum dibayar.' },
+        { label: 'Total pengeluaran', value: rupiah(totalExpenses), note: `${expenses.length.toLocaleString('id-ID')} catatan`,
+          info: 'Semua pengeluaran harian dan bulanan, termasuk data lama manual.' },
+        { label: 'Selisih', value: signed(profit), note: profit >= 0 ? 'Pemasukan > pengeluaran' : 'Pengeluaran > pemasukan',
+          info: 'Total pemasukan dikurangi total pengeluaran. Ini bukan laba: belanja stok yang belum terjual ikut dihitung sebagai pengeluaran.' },
+        { label: 'Laba kotor', value: rupiah(grossProfit), note: grossMargin === null ? 'HPP belum dicek' : `Margin ${grossMargin}%`,
+          info: 'Penjualan bersih dikurangi HPP barang terjual, hanya untuk produk yang HPP-nya sudah dicek.' },
+        { label: 'Bon belum dibayar', value: rupiah(unpaidDebt), note: 'Sudah termasuk pemasukan' },
+        { label: 'Dibatalkan', value: rupiah(cancelledTotal), note: `${cancelled.length} transaksi · tidak dihitung`, tone: cancelled.length ? 'negative' : 'ink' },
+      ]} />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-        <Panel data className="lg:col-span-3" title="Arus Kas: Pemasukan & Pengeluaran" description={formatRange(start, end)}
+      <div className="flex flex-wrap gap-3">
+        <EdCard className="flex-[3_1_520px]" title="Arus kas" meta={formatRange(start, end)} bodyClassName="p-4"
           info="Semua uang masuk dan keluar yang tercatat pada periode ini, apa adanya. Belanja stok dihitung saat dibeli, bukan saat terjual.">
           <Group title="Pemasukan">
             <Line label={`Penjualan kasir (${done.length} transaksi)`} value={salesPos} />
             {overpayPos > 0 && <Line label="Kelebihan bayar (kembalian tidak diambil)" value={overpayPos} />}
             {salesManual + overpayManual > 0 && <Line label="Data lama (input manual)" value={salesManual + overpayManual} />}
-            <Total label="Total Pemasukan" value={income} />
-            {unpaidDebt > 0 && <p className="mt-1 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Termasuk bon belum dibayar {rupiah(unpaidDebt)}: uangnya belum diterima.</p>}
+            <Total label="Total pemasukan" value={income} />
+            {unpaidDebt > 0 && <p className="mt-2 border-l-2 border-line pl-3 text-xs text-muted">Termasuk bon belum dibayar {rupiah(unpaidDebt)}: uangnya belum diterima.</p>}
           </Group>
 
           <Group title="Pengeluaran">
-            {categories.length === 0 ? (
-              <p className="py-1 pl-3 text-sm text-gray-400">Tidak ada pengeluaran.</p>
-            ) : (
-              categories.map(([k, v]) => <Line key={k} label={k} value={v} />)
-            )}
-            <Total label="Total Pengeluaran" value={totalExpenses} />
+            {categories.length === 0
+              ? <p className="py-1.5 text-[13px] text-muted">Tidak ada pengeluaran.</p>
+              : categories.map(([k, v]) => <Line key={k} label={k} value={v} />)}
+            <Total label="Total pengeluaran" value={totalExpenses} />
           </Group>
 
-          <div className={'mt-2 flex items-center justify-between rounded-xl px-5 py-4 ring-1 ' + (profit >= 0 ? 'bg-emerald-50 text-emerald-800 ring-emerald-100' : 'bg-red-50 text-red-700 ring-red-100')}>
-            <span className="text-xs font-bold uppercase tracking-[0.14em]">Selisih</span>
-            <span className="font-display text-xl font-semibold tabular-nums">{rupiah(profit)}</span>
+          <div className="flex items-baseline justify-between gap-4 border-t-2 border-ink pt-3">
+            <span className="text-[13px] font-semibold text-ink">Selisih</span>
+            <span className="text-lg font-semibold tabular-nums text-ink">{signed(profit)}</span>
           </div>
 
-          {(discounts > 0 || cancelled.length > 0) && (
-            <dl className="mt-5 grid gap-2 sm:grid-cols-3">
-              {discounts > 0 && <Note label="Diskon diberikan" value={rupiah(discounts)} />}
-              {cancelled.length > 0 && <Note label={`${cancelled.length} transaksi batal (tidak dihitung)`} value={rupiah(cancelledTotal)} />}
-            </dl>
-          )}
-        </Panel>
+          {discounts > 0 && <p className="mt-4 text-xs text-muted">Diskon diberikan: <span className="font-medium tabular-nums text-ink">{rupiah(discounts)}</span></p>}
+        </EdCard>
 
-        <div className="space-y-4 lg:col-span-2">
-          <Panel data title="Penjualan per Metode Bayar" info="Porsi setiap metode pembayaran terhadap penjualan kasir.">
-            {payments.length === 0 ? (
-              <p className="text-sm text-gray-400">Belum ada penjualan.</p>
-            ) : (
-              <ul className="space-y-4">
-                {payments.map(([k, v]) => (
-                  <Bar key={k} label={`${PAYMENT_LABELS[k] ?? k} · ${v.count} trx`} value={v.total} total={salesPos} color="bg-linear-to-r from-blue-600 to-blue-400" />
-                ))}
-              </ul>
+        <div className="flex min-w-0 flex-[2_1_320px] flex-col gap-3">
+          <EdCard title="Penjualan per metode bayar" bodyClassName="p-4" info="Porsi setiap metode pembayaran terhadap penjualan kasir.">
+            {payments.length === 0 ? <p className="text-[13px] text-muted">Belum ada penjualan.</p> : (
+              <ul className="space-y-3">{payments.map(([k, v]) => <li key={k}>
+                <div className="mb-1.5 flex justify-between gap-3 text-[13px]">
+                  <span className="truncate text-ink">{PAYMENT_LABELS[k] ?? k} <span className="text-xs text-muted">· {v.count} trx</span></span>
+                  <span className="whitespace-nowrap font-medium tabular-nums text-ink">{rupiah(v.total)}</span>
+                </div>
+                <ShareBar value={v.total} total={salesPos} />
+              </li>)}</ul>
             )}
-          </Panel>
+          </EdCard>
 
-          <Panel data title="Pengeluaran per Kategori"
-            actions={<Link href={withPeriod('/dashboard/expenses')} className={ui.link}>Rincian <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" /></Link>}>
-            {categories.length === 0 ? (
-              <p className="text-sm text-gray-400">Tidak ada pengeluaran.</p>
-            ) : (
-              <ul className="space-y-4">
-                {categories.map(([k, v]) => (
-                  <Bar key={k} label={k} value={v} total={totalExpenses} color="bg-red-400" />
-                ))}
-              </ul>
+          <EdCard title="Pengeluaran per kategori" bodyClassName="p-4"
+            actions={<LoadingLink href={withPeriod('/dashboard/expenses')} className={ed.link}>Rincian</LoadingLink>}>
+            {categories.length === 0 ? <p className="text-[13px] text-muted">Tidak ada pengeluaran.</p> : (
+              <ul className="space-y-3">{categories.map(([k, v]) => <li key={k}>
+                <div className="mb-1.5 flex justify-between gap-3 text-[13px]">
+                  <span className="truncate text-ink">{k}</span>
+                  <span className="whitespace-nowrap font-medium tabular-nums text-ink">{rupiah(v)}</span>
+                </div>
+                <ShareBar value={v} total={totalExpenses} className="bg-ink-2" />
+              </li>)}</ul>
             )}
-          </Panel>
+          </EdCard>
         </div>
       </div>
 
-      <Panel data title="Laba Kotor (berdasarkan HPP)" description={formatRange(start, end)}
+      <EdCard title="Laba kotor (berdasarkan HPP)" meta={formatRange(start, end)} bodyClassName="grid gap-x-8 gap-y-4 p-4 lg:grid-cols-2"
         info="Penjualan bersih dikurangi HPP barang yang terjual. Memakai HPP yang tersimpan saat transaksi terjadi. Diskon nota dibagi ke item sesuai nilainya; pajak tidak dihitung. Biaya operasional (sewa, gaji, dll.) belum dikurangi.">
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div>
-            <Group title="Produk dengan HPP sudah dicek">
-              <Line label="Penjualan bersih" value={grossSales} />
-              <Line label="HPP barang terjual" value={grossCost} />
-              <Total label="Laba Kotor" value={grossProfit} />
-            </Group>
-            <p className="text-xs text-gray-500">{grossMargin === null ? 'Belum ada penjualan produk dengan HPP sudah dicek.' : `Margin laba kotor ${grossMargin}% dari penjualan bersih.`}
-              {coverage !== null && ` Mencakup ${coverage}% dari nilai penjualan periode ini.`}</p>
-          </div>
-          <div>
-            <Group title="Belum dihitung: HPP belum dicek">
-              <Line label="Penjualan bersih" value={uncheckedSales} />
-            </Group>
-            {uncheckedList.length === 0 ? <p className="text-sm text-gray-400">Semua penjualan sudah memakai HPP yang dicek.</p> : <>
-              <p className="mb-2 text-xs text-gray-500">Penjualan ini tidak masuk Laba Kotor karena HPP produknya belum dicek saat transaksi. Periksa HPP di menu Produk agar penjualan berikutnya ikut dihitung.</p>
-              <ul className="space-y-1.5 text-sm">{uncheckedList.slice(0, 10).map((v, i) => <li key={`${v.name}-${i}`} className="flex justify-between gap-3"><span className="truncate text-gray-700" title={v.name}>{v.name} <span className="text-xs text-gray-400">{v.qty}×</span></span><span className="whitespace-nowrap tabular-nums">{rupiah(v.total)}</span></li>)}</ul>
-              {uncheckedList.length > 10 && <p className="mt-2 text-xs text-gray-400">+{uncheckedList.length - 10} produk lainnya</p>}
-              <Link href="/dashboard/products" className={`${ui.link} mt-3`}>Cek HPP di Produk <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5" /></Link>
-            </>}
-          </div>
+        <div>
+          <Group title="Produk dengan HPP sudah dicek">
+            <Line label="Penjualan bersih" value={grossSales} />
+            <Line label="HPP barang terjual" value={grossCost} />
+            <Total label="Laba kotor" value={grossProfit} />
+          </Group>
+          <p className="text-xs text-muted">{grossMargin === null ? 'Belum ada penjualan produk dengan HPP sudah dicek.' : `Margin laba kotor ${grossMargin}% dari penjualan bersih.`}
+            {coverage !== null && ` Mencakup ${coverage}% dari nilai penjualan periode ini.`}</p>
         </div>
-      </Panel>
+        <div>
+          <Group title="Belum dihitung: HPP belum dicek">
+            <Line label="Penjualan bersih" value={uncheckedSales} />
+          </Group>
+          {uncheckedList.length === 0 ? <p className="text-[13px] text-muted">Semua penjualan sudah memakai HPP yang dicek.</p> : <>
+            <p className="mb-2 text-xs text-muted">Penjualan ini tidak masuk laba kotor karena HPP produknya belum dicek saat transaksi. Periksa HPP di menu Produk agar penjualan berikutnya ikut dihitung.</p>
+            <ul className="text-[13px]">{uncheckedList.slice(0, 10).map((v, i) => <li key={`${v.name}-${i}`} className="flex justify-between gap-3 border-b border-line-soft py-1.5">
+              <span className="truncate text-ink" title={v.name}>{v.name} <span className="text-xs text-muted">{v.qty}×</span></span>
+              <span className="whitespace-nowrap tabular-nums text-ink">{rupiah(v.total)}</span>
+            </li>)}</ul>
+            {uncheckedList.length > 10 && <p className="mt-2 text-xs text-muted">+{uncheckedList.length - 10} produk lainnya</p>}
+            <LoadingLink href="/dashboard/products" className={`${ed.link} mt-3 inline-flex items-center gap-1.5`}>Cek HPP di Produk</LoadingLink>
+          </>}
+        </div>
+      </EdCard>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-        <Panel data className="overflow-hidden lg:col-span-3" title="Rincian per Hari" description="Hari terbaru di atas" bodyClassName="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className={ui.thead}>
-              <tr>
-                <th className={ui.th}>Tanggal</th>
-                <th className={`${ui.th} text-right`}>Trx</th>
-                <th className={`${ui.th} text-right`}>Pemasukan</th>
-                <th className={`${ui.th} text-right`}>Pengeluaran</th>
-                <th className={`${ui.th} text-right`}>Selisih</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-100">
+      <div className="flex flex-wrap gap-3">
+        <EdCard className="flex-[3_1_520px]" title="Rincian per hari" meta="Hari terbaru di atas" bodyClassName="overflow-x-auto">
+          <table className="w-full min-w-[560px]">
+            <thead><tr>
+              <th scope="col" className={ed.th}>Tanggal</th>
+              <th scope="col" className={`${ed.th} text-right`}>Trx</th>
+              <th scope="col" className={`${ed.th} text-right`}>Pemasukan</th>
+              <th scope="col" className={`${ed.th} text-right`}>Pengeluaran</th>
+              <th scope="col" className={`${ed.th} text-right`}>Selisih</th>
+            </tr></thead>
+            <tbody>
               {dailyRows.map(([d, r]) => {
                 const diff = r.sales - r.expenses
                 const empty = !r.count && !r.sales && !r.expenses
                 return (
-                  <tr key={d} className={empty ? 'text-gray-300' : 'text-gray-700 hover:bg-gray-50/60'}>
-                    <td className="whitespace-nowrap px-5 py-2.5">
+                  <tr key={d} className={`${ed.row} ${empty ? '[&_td]:text-muted' : ''}`}>
+                    <td className={`${ed.td} whitespace-nowrap`}>
                       {dayFmt.format(new Date(d + 'T00:00:00Z'))}
-                      {d === today && <Badge tone="gold" className="ml-2">hari ini</Badge>}
+                      {d === today && <span className="ml-2 text-xs text-muted">· hari ini</span>}
                     </td>
-                    <td className={td}>{r.count || '-'}</td>
-                    <td className={td}>{r.sales ? rupiah(r.sales) : '-'}</td>
-                    <td className={`${td} text-red-600`}>{r.expenses ? rupiah(r.expenses) : '-'}</td>
-                    <td className={`${td} font-medium ${empty ? '' : diff < 0 ? 'text-red-600' : 'text-gray-900'}`}>{empty ? '-' : rupiah(diff)}</td>
+                    <td className={td}>{r.count || '–'}</td>
+                    <td className={td}>{r.sales ? rupiah(r.sales) : '–'}</td>
+                    <td className={td}>{r.expenses ? rupiah(r.expenses) : '–'}</td>
+                    <td className={`${td} font-medium`}>{empty ? '–' : signed(diff)}</td>
                   </tr>
                 )
               })}
               {(monthlyExpenses > 0 || monthlyManual.sales > 0 || monthlyManual.expenses > 0) && (
-                <tr className="bg-amber-50/50 text-gray-700">
-                  <td className="px-5 py-2.5" colSpan={2}>
+                <tr className={`${ed.row} bg-paper`}>
+                  <td className={ed.td} colSpan={2}>
                     Bulanan / tidak per hari
-                    <p className="text-xs text-gray-400">Biaya tetap (sewa, gaji, dll.) &amp; data lama bulanan</p>
+                    <p className="text-xs text-muted">Biaya tetap (sewa, gaji, dll.) &amp; data lama bulanan</p>
                   </td>
-                  <td className={td}>{monthlyManual.sales ? rupiah(monthlyManual.sales) : '-'}</td>
-                  <td className={`${td} text-red-600`}>{rupiah(monthlyExpenses + monthlyManual.expenses)}</td>
-                  <td className={`${td} font-medium`}>{rupiah(monthlyManual.sales - monthlyExpenses - monthlyManual.expenses)}</td>
+                  <td className={td}>{monthlyManual.sales ? rupiah(monthlyManual.sales) : '–'}</td>
+                  <td className={td}>{rupiah(monthlyExpenses + monthlyManual.expenses)}</td>
+                  <td className={`${td} font-medium`}>{signed(monthlyManual.sales - monthlyExpenses - monthlyManual.expenses)}</td>
                 </tr>
               )}
             </tbody>
-            <tfoot className="border-t border-gray-200 bg-gray-50/80 font-semibold text-gray-900">
+            <tfoot className="border-t border-line bg-paper font-semibold">
               <tr>
-                <td className="px-5 py-3">Total</td>
+                <th scope="row" className={`${ed.td} text-left`}>Total</th>
                 <td className={td}>{done.length}</td>
                 <td className={td}>{rupiah(income)}</td>
-                <td className={`${td} text-red-600`}>{rupiah(totalExpenses)}</td>
-                <td className={`${td} ${profit < 0 ? 'text-red-600' : 'text-gray-900'}`}>{rupiah(profit)}</td>
+                <td className={td}>{rupiah(totalExpenses)}</td>
+                <td className={td}>{signed(profit)}</td>
               </tr>
             </tfoot>
           </table>
-        </Panel>
+        </EdCard>
 
-        <Panel data className="self-start lg:col-span-2" title="Produk Terlaris" description="Berdasarkan jumlah terjual · nilai sebelum diskon nota">
-          {topProducts.length === 0 ? (
-            <p className="text-sm text-gray-400">Belum ada data.</p>
-          ) : (
-            <ol className="space-y-3">
-              {topProducts.map((v, i) => (
-                <li key={`${v.name}-${i}`} className="flex items-center justify-between gap-3 text-sm">
-                  <span className="flex min-w-0 items-center gap-2.5">
-                    <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${i < 3 ? 'bg-espresso-900 text-champagne' : 'bg-gray-100 text-gray-500'}`}>{i + 1}</span>
-                    <span className="truncate font-medium text-gray-800" title={v.name}>{v.name}</span>
-                  </span>
-                  <span className="whitespace-nowrap text-right tabular-nums">
-                    <span className="font-semibold text-gray-900">{v.qty}×</span>
-                    <span className="block text-xs text-gray-400">{rupiah(v.total)}</span>
-                  </span>
-                </li>
-              ))}
-            </ol>
+        <EdCard className="flex-[2_1_320px] self-start" title="Produk terlaris" meta="Nilai sebelum diskon nota" bodyClassName="overflow-x-auto">
+          {topProducts.length === 0 ? <p className="px-4 py-10 text-center text-[13px] text-muted">Belum ada data.</p> : (
+            <table className="w-full min-w-[320px]">
+              <thead><tr>
+                <th scope="col" className={`${ed.th} w-10`}>#</th>
+                <th scope="col" className={ed.th}>Produk</th>
+                <th scope="col" className={`${ed.th} text-right`}>Terjual</th>
+                <th scope="col" className={`${ed.th} text-right`}>Nilai</th>
+              </tr></thead>
+              <tbody>{topProducts.map((v, i) => <tr key={`${v.name}-${i}`} className={ed.row}>
+                <td className={`${ed.td} text-muted`}>{i + 1}</td>
+                <td className={`${ed.td} max-w-0 truncate font-medium`} title={v.name}>{v.name}</td>
+                <td className={td}>{v.qty.toLocaleString('id-ID')}</td>
+                <td className={td}>{rupiah(v.total)}</td>
+              </tr>)}</tbody>
+            </table>
           )}
-        </Panel>
+        </EdCard>
       </div>
-    </div>
-  )
-}
-
-function Note({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl bg-gray-50 px-3.5 py-2.5 ring-1 ring-gray-100">
-      <dt className="text-[11px] text-gray-500">{label}</dt>
-      <dd className="mt-0.5 text-sm font-semibold tabular-nums text-gray-900">{value}</dd>
     </div>
   )
 }
@@ -385,15 +357,15 @@ function Note({ label, value }: { label: string; value: string }) {
 function Group({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="mb-5">
-      <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-gray-400">{title}</p>
-      <div className="space-y-0.5">{children}</div>
+      <p className="mb-1 text-xs font-medium text-muted">{title}</p>
+      <div>{children}</div>
     </div>
   )
 }
 
 function Line({ label, value }: { label: string; value: number }) {
   return (
-    <div className="flex justify-between gap-4 border-b border-dashed border-gray-100 py-1.5 pl-3 text-sm text-gray-700">
+    <div className="flex justify-between gap-4 border-b border-line-soft py-2 text-[13px] text-ink">
       <span className="min-w-0">{label}</span>
       <span className="whitespace-nowrap tabular-nums">{rupiah(value)}</span>
     </div>
@@ -402,26 +374,9 @@ function Line({ label, value }: { label: string; value: number }) {
 
 function Total({ label, value }: { label: string; value: number }) {
   return (
-    <div className="mt-1 flex justify-between gap-4 pt-2 text-sm font-semibold text-gray-900">
+    <div className="flex justify-between gap-4 pt-2.5 text-[13px] font-semibold text-ink">
       <span>{label}</span>
       <span className="whitespace-nowrap tabular-nums">{rupiah(value)}</span>
     </div>
-  )
-}
-
-function Bar({ label, value, total, color }: { label: string; value: number; total: number; color: string }) {
-  const pct = total > 0 ? Math.round((value / total) * 100) : 0
-  return (
-    <li>
-      <div className="flex justify-between gap-3 text-sm">
-        <span className="truncate text-gray-700">{label}</span>
-        <span className="whitespace-nowrap font-medium tabular-nums text-gray-900">
-          {rupiah(value)} <span className="text-xs font-normal text-gray-400">{pct}%</span>
-        </span>
-      </div>
-      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100">
-        <div className={`h-full rounded-full ${color}`} style={{ width: `${Math.max(pct, 2)}%` }} />
-      </div>
-    </li>
   )
 }

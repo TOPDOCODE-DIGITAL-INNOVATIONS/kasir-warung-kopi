@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import LoadingLink from '@/components/LoadingLink'
 import { unstable_rethrow } from 'next/navigation'
 import { CalendarClock, CircleAlert, CreditCard, FlaskConical, UserRound } from 'lucide-react'
 import DataPanel from '@/components/DataPanel'
@@ -154,8 +155,8 @@ export default async function SubscriptionsPage({ searchParams }: {
               <nav aria-label="Halaman subscription" className="flex flex-wrap items-center justify-between gap-2 border-t border-gray-100 p-4 text-sm text-gray-600">
                 <span>Halaman {overview.page}</span>
                 <div className="flex gap-2">
-                  {overview.page > 1 && <Link prefetch={false} href={paging(overview.page - 1, overview.environment, overview.search, overview.status)} className={pageButton}>Sebelumnya</Link>}
-                  {overview.hasNext && <Link prefetch={false} href={paging(overview.page + 1, overview.environment, overview.search, overview.status)} className={pageButton}>Berikutnya</Link>}
+                  {overview.page > 1 && <LoadingLink prefetch={false} href={paging(overview.page - 1, overview.environment, overview.search, overview.status)} className={`${pageButton} inline-flex items-center gap-1.5`}>Sebelumnya</LoadingLink>}
+                  {overview.hasNext && <LoadingLink prefetch={false} href={paging(overview.page + 1, overview.environment, overview.search, overview.status)} className={`${pageButton} inline-flex items-center gap-1.5`}>Berikutnya</LoadingLink>}
                 </div>
               </nav>
             )}

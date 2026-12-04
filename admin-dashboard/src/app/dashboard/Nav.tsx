@@ -1,9 +1,9 @@
 'use client'
 
-import Link from 'next/link'
+import Link, { useLinkStatus } from 'next/link'
 import { usePathname } from 'next/navigation'
 import { useMemo, useSyncExternalStore } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Loader2 } from 'lucide-react'
 import Tooltip from '@/components/Tooltip'
 import { OWNER_NAV, PLATFORM_NAV, isActive } from './nav-config'
 
@@ -18,6 +18,13 @@ function parseClosed(raw: string): string[] {
     const value: unknown = JSON.parse(raw)
     return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
   } catch { return [] }
+}
+
+/** Penanda klik menu: selalu dirender (ukuran tetap), hanya opasitasnya yang berubah. */
+function NavPending({ collapsed }: { collapsed: boolean }) {
+  const { pending } = useLinkStatus()
+  return <Loader2 aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 text-champagne transition-opacity motion-safe:animate-spin ${
+    collapsed ? 'absolute right-1 top-1' : 'ml-auto'} ${pending ? 'opacity-100' : 'opacity-0'}`} />
 }
 
 export default function Nav({ onNavigate, platform = false, collapsed = false }: {
@@ -70,6 +77,7 @@ export default function Nav({ onNavigate, platform = false, collapsed = false }:
                         <Icon aria-hidden="true" strokeWidth={active ? 2.1 : 1.8} className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-champagne' : ''}`} />
                         <span className={collapsed ? 'sr-only' : 'truncate'}>{label}</span>
                         <span className="sr-only">. {description}</span>
+                        <NavPending collapsed={collapsed} />
                       </Link>
                     </Tooltip>
                   </li>

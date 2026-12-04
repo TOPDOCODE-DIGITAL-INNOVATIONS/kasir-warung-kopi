@@ -39,6 +39,19 @@
   --color-espresso-900: #16120e;
   --color-champagne: #d9bf88;
 
+  /* Gaya "editorial data" (Overview & Rekap Keuangan): netral dingin, warna hanya untuk status. */
+  --color-paper: #fafafa;
+  --color-line: #e4e4e7;
+  --color-line-soft: #f4f4f5;
+  --color-ink: #18181b;
+  --color-ink-2: #52525b;
+  --color-muted: #71717a;
+  --color-bar: #a1a1aa;
+  --color-positive: #16a34a;
+  /* Teks hijau kecil memakai shade lebih gelap agar kontras ≥4.5:1 di atas putih. */
+  --color-positive-text: #15803d;
+  --color-negative: #dc2626;
+
   --shadow-sm: 0 1px 2px rgb(28 24 20 / 0.04), 0 6px 20px -12px rgb(28 24 20 / 0.10);
   --shadow-md: 0 2px 4px rgb(28 24 20 / 0.04), 0 12px 32px -16px rgb(28 24 20 / 0.16);
   --shadow-lg: 0 4px 8px rgb(28 24 20 / 0.05), 0 24px 48px -20px rgb(28 24 20 / 0.22);

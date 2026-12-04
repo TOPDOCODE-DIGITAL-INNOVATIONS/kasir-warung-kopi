@@ -37,12 +37,12 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
         description={<><span className="font-medium text-gray-700">{bizName}</span> · pembayaran gaji otomatis tercatat sebagai pengeluaran bulanan &quot;Gaji Karyawan&quot;.</>}
         actions={
           <nav aria-label="Pilih bulan" className="flex items-center gap-1">
-            <LoadingLink href={href(shiftPeriod(period, -1))} aria-label="Bulan sebelumnya" className={ui.btnSecondary + ' px-2.5'}><ChevronLeft className="h-4 w-4" /></LoadingLink>
+            <LoadingLink spinner="replace" href={href(shiftPeriod(period, -1))} aria-label="Bulan sebelumnya" className={ui.btnSecondary + ' px-2.5'}><ChevronLeft className="h-4 w-4" /></LoadingLink>
             <FilterForm key={period} action="/dashboard/payroll" className="contents">
               <input type="month" name="m" defaultValue={period} aria-label="Bulan gaji" className={ui.inputBare + ' w-auto'} />
               <FilterSubmit className={ui.btnSecondary}>Lihat</FilterSubmit>
             </FilterForm>
-            <LoadingLink href={href(shiftPeriod(period, 1))} aria-label="Bulan berikutnya" className={ui.btnSecondary + ' px-2.5'}><ChevronRight className="h-4 w-4" /></LoadingLink>
+            <LoadingLink spinner="replace" href={href(shiftPeriod(period, 1))} aria-label="Bulan berikutnya" className={ui.btnSecondary + ' px-2.5'}><ChevronRight className="h-4 w-4" /></LoadingLink>
           </nav>
         } />
 

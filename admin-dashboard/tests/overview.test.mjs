@@ -72,6 +72,23 @@ test('manual summaries and monthly expenses are anchored on day 1 without invent
   assert.equal(partial.expenses, 2000)
 })
 
+test('payment breakdown and average base count only completed POS sales, not manual summaries', () => {
+  const summary = d.summarizeOverview(range, [
+    tx({ payment_type: 'qris', grand_total: 30000 }),
+    tx({ payment_type: 'tunai', grand_total: 20000 }),
+    tx({ payment_type: 'qris', grand_total: 10000 }),
+    tx({ payment_type: null, grand_total: 5000 }),
+    tx({ payment_type: 'tunai', grand_total: 99000, status: 'cancelled' }),
+  ], [], [{ date: '2026-11-03', sales: 70000, expenses: 0 }])
+  assert.equal(summary.txSales, 65000)
+  assert.equal(summary.sales, 135000)
+  assert.deepEqual(json(summary.payments), [
+    { type: 'qris', total: 40000, count: 2 },
+    { type: 'tunai', total: 20000, count: 1 },
+    { type: 'lainnya', total: 5000, count: 1 },
+  ])
+})
+
 test('unpaid debts use the selected sale date and current debt status', () => {
   const result = d.summarizeOverview(range, [tx({ payment_type: 'hutang', debt_status: 'unpaid' }), tx({ payment_type: 'hutang', debt_status: 'paid' }), tx({ payment_type: 'hutang', debt_status: null, grand_total: 10000 }), tx({ payment_type: 'hutang', status: 'cancelled' })], [], [])
   assert.equal(result.unpaidDebt, 30000)

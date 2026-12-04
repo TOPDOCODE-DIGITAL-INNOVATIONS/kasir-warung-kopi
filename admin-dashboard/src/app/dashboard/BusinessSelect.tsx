@@ -2,6 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { useDataTransition } from '@/components/DataLoadingContext'
+import LoadingSpinner from '@/components/LoadingSpinner'
 
 export default function BusinessSelect({ businesses }: { businesses: { id: string; name: string }[] }) {
   const router = useRouter()
@@ -11,6 +12,7 @@ export default function BusinessSelect({ businesses }: { businesses: { id: strin
   const { pending, startTransition } = useDataTransition()
 
   return (
+    <span className="relative block">
     <select aria-busy={pending}
       disabled={pending}
       aria-label="Pilih cabang"
@@ -31,5 +33,7 @@ export default function BusinessSelect({ businesses }: { businesses: { id: strin
         </option>
       ))}
     </select>
+    {pending && <LoadingSpinner label="Memuat cabang..." className="pointer-events-none absolute right-8 top-1/2 -translate-y-1/2 text-gray-500" />}
+    </span>
   )
 }

@@ -132,9 +132,10 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 
   const handleCopyText = () => {
     const rawText = decodeURIComponent(generateWhatsAppText());
-    navigator.clipboard.writeText(rawText);
-    setIsCopied(true);
-    setTimeout(() => setIsCopied(false), 2000);
+    navigator.clipboard.writeText(rawText).then(() => {
+      setIsCopied(true);
+      setTimeout(() => setIsCopied(false), 2000);
+    }).catch(() => window.prompt('Salin teks struk berikut secara manual:', rawText));
   };
 
   return (

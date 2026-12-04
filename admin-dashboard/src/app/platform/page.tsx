@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import LoadingLink from '@/components/LoadingLink'
 import { unstable_rethrow } from 'next/navigation'
 import { Activity, ArrowUpRight, Building2, CalendarClock, CircleAlert, CreditCard, FlaskConical, Receipt, Trophy, UserCheck, UserPlus, UserRound, UserRoundX, Users, Wallet } from 'lucide-react'
 import InfoTip from '@/components/InfoTip'
@@ -222,10 +223,10 @@ export default async function PlatformPage({ searchParams }: { searchParams: Pro
           </div>
           <nav aria-label="Rentang laporan" className="inline-flex rounded-xl border border-gray-200 bg-white p-1 shadow-sm">
             {ranges.map(r => (
-              <Link key={r.key} href={`/platform?range=${r.key}`} prefetch={false} aria-current={r.key === range ? 'page' : undefined}
-                className={`rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${r.key === range ? 'bg-espresso-900 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>
+              <LoadingLink key={r.key} href={`/platform?range=${r.key}`} prefetch={false} aria-current={r.key === range ? 'page' : undefined}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition-colors ${r.key === range ? 'bg-espresso-900 text-white' : 'text-gray-600 hover:bg-gray-50'}`}>
                 {r.label}
-              </Link>
+              </LoadingLink>
             ))}
           </nav>
         </div>

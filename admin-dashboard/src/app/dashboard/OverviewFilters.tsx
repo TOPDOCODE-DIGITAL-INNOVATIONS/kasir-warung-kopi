@@ -1,48 +1,60 @@
 'use client'
 
 import { useState } from 'react'
-import Link from '@/components/LoadingLink'
+import LoadingLink from '@/components/LoadingLink'
 import InfoTip from '@/components/InfoTip'
 import FilterForm, { FilterSubmit } from '@/components/FilterForm'
-import { maxOverviewEnd, overviewRangeError, type OverviewRange } from './overview-domain'
+import { ed } from '@/components/editorial'
+import { maxOverviewEnd, overviewRangeError, shiftDay, type OverviewRange } from './overview-domain'
 
-const input = 'w-full rounded-xl border border-gray-200 bg-gray-50/60 px-3 py-2.5 text-sm text-gray-900 transition-colors hover:border-gray-300 focus:border-blue-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100'
+const PRESETS = [{ label: 'Hari ini', days: 1 }, { label: '7 hari', days: 7 }, { label: '30 hari', days: 30 }]
 
-export default function OverviewFilters({ businesses, businessId, range, notice }: {
-  businesses: { id: string; name: string }[]; businessId: string | null; range: OverviewRange; notice: string | null
+export default function OverviewFilters({ businesses, businessId, range, today, notice }: {
+  businesses: { id: string; name: string }[]; businessId: string | null; range: OverviewRange; today: string; notice: string | null
 }) {
   const [start, setStart] = useState(range.start), [end, setEnd] = useState(range.end)
   const [error, setError] = useState<string | null>(null)
+  const presetHref = (days: number) => `/dashboard?${new URLSearchParams({
+    ...(businessId ? { b: businessId } : {}), from: shiftDay(today, 1 - days), to: today,
+  })}`
+
   return (
-    <section aria-labelledby="overview-filter-title" className="rounded-2xl border border-gray-200/70 bg-white p-5 shadow-sm">
-      <div className="flex items-center gap-1.5">
-        <h2 id="overview-filter-title" className="text-sm font-semibold text-gray-900">Filter periode &amp; cabang</h2>
-        <InfoTip label="Filter" text="Default 7 hari terakhir. Pilih rentang maksimal 3 bulan. Cabang di sini terpisah dari cabang aktif di header." />
-      </div>
-      <p className="mt-0.5 text-xs text-gray-500">Maksimal 3 bulan · terpisah dari cabang aktif di header.</p>
+    <section aria-label="Filter periode dan cabang" className={`${ed.card} flex flex-wrap items-end justify-between gap-3 p-3`}>
+      <nav aria-label="Periode cepat" className="flex rounded-md border border-line bg-line-soft p-0.5">
+        {PRESETS.map(preset => {
+          const active = range.end === today && range.start === shiftDay(today, 1 - preset.days)
+          return <LoadingLink key={preset.label} href={presetHref(preset.days)} aria-current={active ? 'true' : undefined}
+            className={`inline-flex min-h-8 items-center gap-1.5 rounded-[5px] border px-3 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ink ${
+              active ? 'border-line bg-white text-ink' : 'border-transparent text-ink-2 hover:text-ink'}`}>
+            {preset.label}
+          </LoadingLink>
+        })}
+      </nav>
+
       <FilterForm action="/dashboard" onSubmit={event => {
         const message = overviewRangeError(start, end)
         setError(message)
         if (message) event.preventDefault()
-      }} className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1fr)_auto] items-end">
-        <label className="space-y-1 text-xs font-medium text-gray-500"><span>Cabang</span>
-          <select name="b" defaultValue={businessId ?? 'all'} className={input}>
-            <option value="all">Semua Cabang</option>
+      }} className="flex flex-1 flex-wrap items-end justify-end gap-2">
+        <label className="flex min-w-[10rem] flex-1 flex-col gap-1 sm:max-w-[14rem]">
+          <span className={ed.label}>Cabang</span>
+          <select name="b" defaultValue={businessId ?? 'all'} className={ed.input}>
+            <option value="all">Semua cabang</option>
             {businesses.map(branch => <option key={branch.id} value={branch.id}>{branch.name}</option>)}
           </select>
         </label>
-        <label className="space-y-1 text-xs font-medium text-gray-500"><span>Tanggal mulai</span>
-          <input name="from" type="date" required value={start} onChange={event => { setStart(event.target.value); setError(null) }} className={input} />
+        <label className="flex min-w-[9rem] flex-col gap-1">
+          <span className={ed.label}>Dari</span>
+          <input name="from" type="date" required value={start} onChange={event => { setStart(event.target.value); setError(null) }} className={ed.input} />
         </label>
-        <label className="space-y-1 text-xs font-medium text-gray-500"><span>Tanggal akhir</span>
-          <input name="to" type="date" required min={start} max={maxOverviewEnd(start) || undefined} value={end} onChange={event => { setEnd(event.target.value); setError(null) }} className={input} />
+        <label className="flex min-w-[9rem] flex-col gap-1">
+          <span className={`${ed.label} flex items-center`}>Sampai<InfoTip label="Rentang" text="Maksimal 3 bulan. Filter cabang di sini terpisah dari cabang aktif di header." /></span>
+          <input name="to" type="date" required min={start} max={maxOverviewEnd(start) || undefined} value={end} onChange={event => { setEnd(event.target.value); setError(null) }} className={ed.input} />
         </label>
-        <div className="flex items-center gap-2">
-          <FilterSubmit className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-blue-700">Terapkan</FilterSubmit>
-          <Link href="/dashboard" className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-600 transition-colors hover:bg-gray-50">Reset</Link>
-        </div>
+        <FilterSubmit className={ed.btnSolid}>Terapkan</FilterSubmit>
+        <LoadingLink href="/dashboard" className={ed.btn}>Reset</LoadingLink>
       </FilterForm>
-      {(error || notice) && <p role="alert" className="mt-3 text-sm text-amber-700">{error || notice}</p>}
+      {(error || notice) && <p role="alert" className="basis-full text-xs text-negative">{error || notice}</p>}
     </section>
   )
 }

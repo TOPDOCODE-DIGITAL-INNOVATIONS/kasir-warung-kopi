@@ -1,13 +1,10 @@
 'use client'
 
-import DataPanel from '@/components/DataPanel'
-import InfoTip from '@/components/InfoTip'
-
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
+import { BarChart, Bar, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
 import { useState } from 'react'
-import { TrendingUp, Receipt, Wallet, HandCoins, BookOpen, Expand, ArrowUpRight, Trophy } from 'lucide-react'
-import { rupiah } from '@/lib/format'
-import Link from 'next/link'
+import { PAYMENT_LABELS, rupiah } from '@/lib/format'
+import LoadingLink from '@/components/LoadingLink'
+import { EdCard, MetricStrip, ShareBar, ed, shortRupiah } from '@/components/editorial'
 import TransactionList from './transactions/TransactionList'
 import { formatRange } from '@/lib/book-period'
 import TopProductsModal from './TopProductsModal'
@@ -20,158 +17,125 @@ type Props = {
   showBusiness: boolean
 }
 
-const panel = 'rounded-2xl border border-gray-200/70 bg-white shadow-sm'
-
-function Metric({ label, value, hint, info, icon: Icon, tone }: {
-  label: string; value: string; hint: string; info: string; icon: typeof TrendingUp; tone: string
-}) {
-  return (
-    <DataPanel compact className={`${panel} group p-5 transition-shadow hover:shadow-md`}>
-      <div className="flex items-start justify-between gap-3">
-        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${tone}`}>
-          <Icon aria-hidden="true" className="h-[18px] w-[18px]" />
-        </span>
-        <InfoTip label={label} text={info} />
-      </div>
-      <p className="mt-4 text-[13px] font-medium text-gray-500">{label}</p>
-      <p className="mt-1 truncate text-[22px] font-semibold tracking-tight text-gray-900 tabular-nums" title={value}>{value}</p>
-      <p className="mt-2 truncate text-xs text-gray-400" title={hint}>{hint}</p>
-    </DataPanel>
-  )
-}
+// Gradasi netral berurutan untuk porsi metode bayar: tanpa warna-warni.
+const SHADES = ['#18181b', '#52525b', '#a1a1aa', '#d4d4d8', '#e4e4e7']
+const INK = '#18181b', BAR = '#a1a1aa', LINE = '#e4e4e7', MUTED = '#71717a'
 
 export default function DashboardClient(p: Props) {
   const [showProducts, setShowProducts] = useState(false)
+  const s = p.summary
   const rangeLabel = formatRange(p.range.start, p.range.end)
   const dayFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' })
   const longDay = new Intl.DateTimeFormat('id-ID', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })
-  const chartData = p.summary.daily.map(day => ({
+  const chartData = s.daily.map(day => ({
     name: dayFormat.format(new Date(`${day.day}T00:00:00Z`)),
     full: longDay.format(new Date(`${day.day}T00:00:00Z`)),
     sales: day.sales,
   }))
   const peak = chartData.reduce<(typeof chartData)[number] | null>((best, day) => (day.sales > (best?.sales ?? 0) ? day : best), null)
-  const top = p.summary.topProducts.slice(0, 10)
-  const topQty = top[0]?.qty || 1
+  const activeDays = s.daily.filter(day => day.count > 0).length
+  const top = s.topProducts.slice(0, 8)
+  const totalQty = s.topProducts.reduce((sum, item) => sum + item.qty, 0)
+  const balance = s.income - s.expenses
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <DataPanel className="relative overflow-hidden rounded-2xl bg-espresso-900 p-6 text-white shadow-lg md:col-span-2 xl:row-span-2">
-          <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-champagne/20 blur-3xl" />
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[linear-gradient(135deg,transparent_55%,rgb(217_191_136/0.08))]" />
-          <div className="relative flex h-full flex-col">
-            <div className="flex items-start justify-between gap-3">
-              <span className="inline-flex items-center gap-2 rounded-full bg-white/8 px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.14em] text-champagne ring-1 ring-white/10">
-                <TrendingUp aria-hidden="true" className="h-3.5 w-3.5" /> Penjualan
-              </span>
-              <InfoTip tone="dark" label="Penjualan" text="Total nilai penjualan pada rentang terpilih, termasuk rekap manual. Catatan bulanan dihitung pada tanggal 1." />
-            </div>
-            <p className="mt-6 font-display text-4xl font-semibold tracking-tight tabular-nums sm:text-5xl" title={rupiah(p.summary.sales)}>{rupiah(p.summary.sales)}</p>
-            <p className="mt-2 text-sm text-gray-400">{rangeLabel}</p>
-            <dl className="mt-auto grid grid-cols-2 gap-4 border-t border-white/10 pt-5 text-sm max-xl:mt-8">
-              <div>
-                <dt className="text-xs text-gray-400">Jumlah transaksi</dt>
-                <dd className="mt-1 text-lg font-semibold tabular-nums">{p.summary.count.toLocaleString('id-ID')}</dd>
-              </div>
-              <div className="min-w-0">
-                <dt className="text-xs text-gray-400">Hari tertinggi</dt>
-                <dd className="mt-1 truncate text-lg font-semibold" title={peak ? `${peak.full} · ${rupiah(peak.sales)}` : undefined}>
-                  {peak ? <>{peak.name} <span className="text-sm font-normal text-champagne">{rupiah(peak.sales)}</span></> : '—'}
-                </dd>
-              </div>
-            </dl>
-          </div>
-        </DataPanel>
-        <Metric label="Pemasukan" value={rupiah(p.summary.income)} hint={`Penjualan + kelebihan ${rupiah(p.summary.overpay)}`} icon={BookOpen} tone="bg-blue-50 text-blue-700"
-          info="Nilai penjualan ditambah kelebihan pembayaran, termasuk penjualan bon yang belum lunas." />
-        <Metric label="Pengeluaran" value={rupiah(p.summary.expenses)} hint={rangeLabel} icon={Wallet} tone="bg-red-50 text-red-600"
-          info="Total pengeluaran dari admin dan kasir pada rentang terpilih." />
-        <Metric label="Bon Belum Lunas" value={rupiah(p.summary.unpaidDebt)} hint="Dari transaksi pada rentang ini" icon={HandCoins} tone="bg-amber-50 text-amber-700"
-          info="Sisa tagihan pelanggan (bon) dari transaksi pada rentang ini yang belum dibayar." />
-        <Metric label="Jumlah Transaksi" value={p.summary.count.toLocaleString('id-ID')} hint="Transaksi kasir selesai" icon={Receipt} tone="bg-emerald-50 text-emerald-700"
-          info="Jumlah transaksi kasir berstatus selesai pada rentang terpilih." />
-      </div>
+    <div className="space-y-3">
+      <MetricStrip items={[
+        { label: 'Penjualan', value: rupiah(s.sales), note: `Pemasukan ${rupiah(s.income)}`,
+          info: 'Total nilai penjualan pada rentang terpilih, termasuk rekap manual. Pemasukan = penjualan + kelebihan bayar.' },
+        { label: 'Jumlah transaksi', value: s.count.toLocaleString('id-ID'), note: `${activeDays} dari ${s.daily.length} hari ada penjualan`,
+          info: 'Jumlah transaksi kasir berstatus selesai pada rentang terpilih.' },
+        { label: 'Rata-rata per transaksi', value: s.count ? rupiah(Math.round(s.txSales / s.count)) : '—', note: 'Transaksi kasir saja',
+          info: 'Penjualan kasir dibagi jumlah transaksi. Rekap manual tidak ikut dihitung.' },
+        { label: 'Pengeluaran', value: rupiah(s.expenses), note: 'Admin & kasir',
+          info: 'Total pengeluaran dari admin dan kasir pada rentang terpilih.' },
+        { label: 'Bon belum lunas', value: rupiah(s.unpaidDebt), note: 'Dari transaksi rentang ini',
+          info: 'Sisa tagihan pelanggan (bon) dari transaksi pada rentang ini yang belum dibayar.' },
+      ]} />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <DataPanel className={`${panel} p-6 lg:col-span-2`}>
-          <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold text-gray-900">Tren Penjualan Harian</h2>
-              <p className="mt-0.5 text-xs text-gray-500">{rangeLabel} · arahkan kursor ke batang untuk detail</p>
-            </div>
-          </div>
-          <div className="h-72 w-full">
+      <div className="flex flex-wrap gap-3">
+        <EdCard className="flex-[2_1_520px]" title="Penjualan harian"
+          meta={peak ? `Tertinggi ${peak.name} · ${rupiah(peak.sales)}` : rangeLabel} bodyClassName="px-2 pb-3 pt-5">
+          <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 4, right: 4, left: -8, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="salesBar" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#c7a25f" />
-                    <stop offset="100%" stopColor="#8a6a30" />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="2 4" vertical={false} stroke="#e8e4dd" />
-                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: '#7a7268', fontSize: 11 }} minTickGap={8} />
-                <YAxis axisLine={false} tickLine={false} tick={{ fill: '#7a7268', fontSize: 11 }}
-                  tickFormatter={(v: number) => (v >= 1_000_000 ? `${(v / 1_000_000).toLocaleString('id-ID', { maximumFractionDigits: 1 })}jt` : v >= 1000 ? `${Math.round(v / 1000)}rb` : String(v))} />
-                <Tooltip
-                  cursor={{ fill: '#f4ecda', opacity: 0.6 }}
-                  contentStyle={{ borderRadius: 12, border: '1px solid #e8e4dd', boxShadow: '0 12px 32px -16px rgb(28 24 20 / 0.25)', fontSize: 12 }}
+              <BarChart data={chartData} margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={LINE} />
+                <XAxis dataKey="name" axisLine={false} tickLine={false} tick={{ fill: MUTED, fontSize: 11 }} minTickGap={12} />
+                <YAxis axisLine={false} tickLine={false} width={52} tick={{ fill: MUTED, fontSize: 11 }} tickFormatter={(v: number) => shortRupiah(v)} />
+                <Tooltip cursor={{ fill: '#f4f4f5' }}
+                  contentStyle={{ borderRadius: 6, border: `1px solid ${LINE}`, boxShadow: 'none', fontSize: 12, color: INK }}
                   labelFormatter={(_, payload) => payload?.[0]?.payload?.full ?? ''}
-                  formatter={(value) => [rupiah(Number(value)), 'Penjualan']}
-                />
-                <Bar dataKey="sales" fill="url(#salesBar)" radius={[6, 6, 2, 2]} maxBarSize={36} />
+                  formatter={(value) => [rupiah(Number(value)), 'Penjualan']} />
+                <Bar dataKey="sales" radius={[3, 3, 0, 0]} maxBarSize={32}>
+                  {chartData.map(day => <Cell key={day.full} fill={peak && day.full === peak.full ? INK : BAR} />)}
+                </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </DataPanel>
+        </EdCard>
 
-        <DataPanel className={`${panel} min-w-0 p-6`}>
-          <div className="mb-5 flex items-start justify-between gap-2">
-            <div>
-              <h2 className="flex items-center gap-2 text-base font-semibold text-gray-900"><Trophy aria-hidden="true" className="h-4 w-4 text-blue-600" />Produk Terlaris</h2>
-              <p className="mt-0.5 text-xs text-gray-500">Berdasarkan jumlah terjual</p>
+        <EdCard className="flex-[1_1_300px]" title="Metode pembayaran" meta={`${s.count.toLocaleString('id-ID')} transaksi`} bodyClassName="space-y-4 p-4">
+          {s.payments.length === 0 ? <p className="py-10 text-center text-[13px] text-muted">Belum ada penjualan pada rentang ini.</p> : <>
+            <div role="img" aria-label={`Porsi metode bayar: ${s.payments.map(m => `${PAYMENT_LABELS[m.type] ?? m.type} ${Math.round(m.total / (s.txSales || 1) * 100)}%`).join(', ')}`}
+              className="flex h-2.5 gap-0.5 overflow-hidden rounded-full">
+              {s.payments.map((m, i) => <span key={m.type} style={{ width: `${(m.total / (s.txSales || 1)) * 100}%`, background: SHADES[Math.min(i, SHADES.length - 1)] }} />)}
             </div>
-            <button type="button" onClick={() => setShowProducts(true)} aria-haspopup="dialog"
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"><Expand aria-hidden="true" className="h-3.5 w-3.5" />Semua</button>
-          </div>
-          {top.length === 0 ? (
-            <p className="flex h-72 items-center justify-center rounded-xl border border-dashed border-gray-200 text-sm text-gray-500">Belum ada penjualan pada rentang ini.</p>
-          ) : (
-            <ol tabIndex={0} aria-label="10 produk terlaris berdasarkan jumlah terjual" className="h-72 space-y-3.5 overflow-y-auto pr-1 [scrollbar-width:thin]">
-              {top.map((item, i) => (
-                <li key={item.key} className="text-sm">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="flex min-w-0 items-center gap-2.5" title={item.name}>
-                      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums ${i < 3 ? 'bg-espresso-900 text-champagne' : 'bg-gray-100 text-gray-500'}`}>{i + 1}</span>
-                      <span className="truncate font-medium text-gray-800">{item.name}</span>
-                    </span>
-                    <span className="shrink-0 font-semibold tabular-nums text-gray-900">{item.qty.toLocaleString('id-ID')}</span>
-                  </div>
-                  <div aria-hidden="true" className="ml-8.5 mt-1.5 h-1 overflow-hidden rounded-full bg-gray-100">
-                    <div className="h-full rounded-full bg-linear-to-r from-blue-600 to-blue-400" style={{ width: `${Math.max(4, (item.qty / topQty) * 100)}%` }} />
-                  </div>
-                </li>
-              ))}
-            </ol>
-          )}
-        </DataPanel>
+            <ul>
+              {s.payments.map((m, i) => <li key={m.type} className="flex items-center gap-2.5 border-b border-line-soft py-2 text-[13px] last:border-0">
+                <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: SHADES[Math.min(i, SHADES.length - 1)] }} />
+                <span className="min-w-0 flex-1 truncate text-ink">{PAYMENT_LABELS[m.type] ?? m.type} <span className="text-xs text-muted">· {m.count} trx</span></span>
+                <span className="w-10 text-right text-xs tabular-nums text-muted">{Math.round(m.total / (s.txSales || 1) * 100)}%</span>
+                <span className="w-28 text-right font-medium tabular-nums text-ink">{rupiah(m.total)}</span>
+              </li>)}
+            </ul>
+          </>}
+        </EdCard>
       </div>
 
-      <div className={`${panel} overflow-hidden`}>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-6 py-4">
-          <div>
-            <h2 className="text-base font-semibold text-gray-900">Transaksi Terbaru</h2>
-            <p className="mt-0.5 text-xs text-gray-500">Klik transaksi untuk melihat detail pesanan</p>
-          </div>
-          <Link href={`/dashboard/transactions?from=${p.range.start}&to=${p.range.end}`}
-            className="inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-sm font-semibold text-blue-700 hover:bg-blue-50">
-            Lihat transaksi cabang aktif <ArrowUpRight aria-hidden="true" className="h-4 w-4" />
-          </Link>
-        </div>
-        <TransactionList transactions={p.summary.recent} showBusiness={p.showBusiness} compact />
+      <div className="flex flex-wrap gap-3">
+        <EdCard className="flex-[2_1_520px]" title="Produk terlaris" meta="Berdasarkan jumlah terjual"
+          actions={<button type="button" onClick={() => setShowProducts(true)} aria-haspopup="dialog" className={ed.link}>Semua produk</button>}>
+          {top.length === 0 ? <p className="px-4 py-12 text-center text-[13px] text-muted">Belum ada penjualan pada rentang ini.</p> : (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[420px]">
+                <thead><tr>
+                  <th scope="col" className={`${ed.th} w-10`}>#</th>
+                  <th scope="col" className={ed.th}>Produk</th>
+                  <th scope="col" className={`${ed.th} text-right`}>Terjual</th>
+                  <th scope="col" className={`${ed.th} w-44`}>Porsi jumlah terjual</th>
+                </tr></thead>
+                <tbody>{top.map((item, i) => <tr key={item.key} className={ed.row}>
+                  <td className={`${ed.td} text-muted`}>{i + 1}</td>
+                  <td className={`${ed.td} max-w-0 truncate font-medium`} title={item.name}>{item.name}</td>
+                  <td className={`${ed.td} text-right`}>{item.qty.toLocaleString('id-ID')}</td>
+                  <td className={ed.td}><ShareBar value={item.qty} total={totalQty} /></td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+          )}
+        </EdCard>
+
+        <EdCard className="flex-[1_1_300px]" title="Arus kas" meta={rangeLabel}
+          actions={<LoadingLink href="/dashboard/recap" className={ed.link}>Rekap keuangan</LoadingLink>}>
+          <dl className="px-4 py-1 text-[13px]">
+            {[['Penjualan', s.sales], ['Kelebihan bayar', s.overpay], ['Pemasukan', s.income], ['Pengeluaran', -s.expenses]].map(([label, value]) =>
+              <div key={label} className="flex justify-between gap-3 border-b border-line-soft py-2.5">
+                <dt className="text-muted">{label}</dt><dd className="tabular-nums text-ink">{Number(value) < 0 ? `− ${rupiah(-Number(value))}` : rupiah(Number(value))}</dd>
+              </div>)}
+            <div className="flex justify-between gap-3 py-3 font-semibold">
+              <dt className="text-ink">Selisih</dt>
+              <dd className="tabular-nums text-ink">{balance < 0 ? `− ${rupiah(-balance)}` : rupiah(balance)}</dd>
+            </div>
+          </dl>
+          <p className="border-t border-line-soft px-4 py-2.5 text-xs text-muted">Selisih bukan laba: belanja stok dihitung saat dibeli.</p>
+        </EdCard>
       </div>
-      {showProducts && <TopProductsModal products={p.summary.topProducts} range={p.range} onClose={() => setShowProducts(false)} />}
+
+      <EdCard title="Transaksi terbaru" meta="Klik untuk melihat detail pesanan"
+        actions={<LoadingLink href={`/dashboard/transactions?from=${p.range.start}&to=${p.range.end}`} className={ed.link}>Transaksi cabang aktif</LoadingLink>}>
+        <TransactionList transactions={s.recent} showBusiness={p.showBusiness} compact />
+      </EdCard>
+      {showProducts && <TopProductsModal products={s.topProducts} range={p.range} onClose={() => setShowProducts(false)} />}
     </div>
   )
 }
