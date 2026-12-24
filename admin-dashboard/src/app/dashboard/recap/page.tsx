@@ -6,6 +6,7 @@ import { anchorDate, formatRange } from '@/lib/book-period'
 import { resolvePeriod, nextDay, daysBetween, fetchAll } from '@/lib/report-period'
 import PeriodSelect from '../PeriodSelect'
 import PrintButton from './PrintButton'
+import SalesChart from './SalesChart'
 
 type Tx = {
   created_at: string
@@ -18,9 +19,11 @@ type Tx = {
   items: { quantity?: number; totalPrice?: number; product?: { id?: string; name?: string; costPrice?: number; costVerified?: boolean } }[] | null
 }
 type Exp = { scope: string; date: string; category: string | null; amount: number | string; from_drawer: boolean }
+type Recap = { start_date: string; end_date: string; sales_pos: number | string; sales_manual: number | string }
 type Manual = { period: string; date: string; sales: number | string; expenses: number | string; overpay: number | string | null }
 
 const n = (v: unknown) => Number(v) || 0
+const shortDayFmt = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const dayFmt = new Intl.DateTimeFormat('id-ID', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 
 export default async function RecapPage({ searchParams }: { searchParams: Promise<{ b?: string | string[]; p?: string }> }) {
@@ -35,7 +38,7 @@ export default async function RecapPage({ searchParams }: { searchParams: Promis
     return a >= start && a <= end
   }
 
-  const [txRes, expRes, manRes] = await Promise.all([
+  const [txRes, expRes, manRes, recapRes] = await Promise.all([
     fetchAll<Tx>((from, to) => {
       let q = supabase
         .from('transactions')
@@ -68,8 +71,9 @@ export default async function RecapPage({ searchParams }: { searchParams: Promis
       q = q.eq('business_id', scopedBusinessId)
       return q
     }),
+    supabase.rpc('book_recap', { p_business: scopedBusinessId, p_limit: 12 }),
   ])
-  const loadError = txRes.error ?? expRes.error ?? manRes.error
+  const loadError = txRes.error ?? expRes.error ?? manRes.error ?? recapRes.error?.message
 
   const all = txRes.data
   const done = all.filter((t) => t.status !== 'cancelled')
@@ -160,6 +164,27 @@ export default async function RecapPage({ searchParams }: { searchParams: Promis
   const dailyRows = [...daily].filter(([d, r]) => d <= today || r.count || r.sales || r.expenses).reverse()
   const activeDays = dailyRows.filter(([, r]) => r.count > 0).length
 
+  // Grafik penjualan: harian dalam periode ini, dan total per periode buku
+  const dailySales = new Map(daysBetween(start, end).filter((d) => d <= today).map((d) => [d, 0]))
+  const addSales = (d: string, v: number) => {
+    const cur = dailySales.get(d)
+    if (cur !== undefined) dailySales.set(d, cur + v)
+  }
+  for (const t of done) addSales(dayKey(t.created_at), n(t.grand_total))
+  for (const m of manual) if (m.period === 'day') addSales(m.date, n(m.sales))
+  const unplottedSales = manual.filter((m) => m.period !== 'day').reduce((s, m) => s + n(m.sales), 0)
+  const dailyPoints = [...dailySales].map(([d, sales]) => {
+    const date = new Date(d + 'T00:00:00Z')
+    return { key: d, label: shortDayFmt.format(date), full: dayFmt.format(date), sales }
+  })
+  const periodPoints = ((recapRes.data ?? []) as Recap[]).map((r) => ({
+    key: r.start_date,
+    label: shortDayFmt.format(new Date(r.start_date + 'T00:00:00Z')),
+    full: formatRange(r.start_date, r.end_date),
+    sales: n(r.sales_pos) + n(r.sales_manual),
+    current: r.start_date === start && r.end_date === end,
+  })).reverse()
+
   // Produk terlaris
   // Grouped by product ID so a renamed product stays one row (latest name shown).
   const products = new Map<string, { name: string; qty: number; total: number }>()
@@ -198,6 +223,8 @@ export default async function RecapPage({ searchParams }: { searchParams: Promis
         { label: 'Bon belum dibayar', value: rupiah(unpaidDebt), note: 'Sudah termasuk pemasukan' },
         { label: 'Dibatalkan', value: rupiah(cancelledTotal), note: `${cancelled.length} transaksi · tidak dihitung`, tone: cancelled.length ? 'negative' : 'ink' },
       ]} />
+
+      <SalesChart daily={dailyPoints} periods={periodPoints} unplotted={unplottedSales} />
 
       <div className="flex flex-wrap gap-3">
         <EdCard className="flex-[3_1_520px]" title="Arus kas" meta={formatRange(start, end)} bodyClassName="p-4"
