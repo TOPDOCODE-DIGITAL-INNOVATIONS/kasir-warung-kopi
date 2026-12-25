@@ -66,6 +66,8 @@ const STORAGE_KEYS = {
   DRAFTS: 'warkop_pos_drafts',
   /** ID draf yang sudah pernah terkirim lalu dihapus/dibayar, agar perangkat lain ikut menghapusnya */
   DRAFTS_DELETED: 'warkop_pos_drafts_deleted',
+  /** Jadwal staff dari server (read-only) beserta waktu terakhir dimuat */
+  SCHEDULE: 'warkop_pos_schedule',
 };
 
 // Custom event name for instant reactive updates
@@ -1782,6 +1784,33 @@ function withProgress(message: string, tx: number, exp: number): string {
 
 type PullCursors = { tx: string; exp: string; shift: string; del: string; draft?: string };
 
+export interface ScheduleEntry {
+  id: string;
+  /** YYYY-MM-DD */
+  date: string;
+  shiftId: string;
+  employee: string;
+  replacedFrom: string | null;
+}
+
+export interface ScheduleData {
+  from: string;
+  to: string;
+  shifts: { id: string; name: string }[];
+  entries: ScheduleEntry[];
+}
+
+/** Jadwal staff terakhir yang diterima dari server; null jika belum pernah dimuat. */
+export function getSchedule(): (ScheduleData & { loadedAt: number }) | null {
+  const saved = readJSON<(ScheduleData & { loadedAt: number }) | null>(STORAGE_KEYS.SCHEDULE, null);
+  return saved && Array.isArray(saved.shifts) && Array.isArray(saved.entries) ? saved : null;
+}
+
+function isScheduleData(value: unknown): value is ScheduleData {
+  const v = value as ScheduleData | undefined;
+  return !!v && Array.isArray(v.shifts) && Array.isArray(v.entries) && typeof v.from === 'string' && typeof v.to === 'string';
+}
+
 export interface PullResponse {
   /** Status langganan Owner cabang ini (lihat shared/billing-access.ts) */
   access?: unknown;
@@ -1793,6 +1822,7 @@ export interface PullResponse {
   expenses?: Expense[];
   expenseCatalog?: ExpensePurchaseCatalog;
   saleStocks?: { id: string; stock: number }[];
+  schedule?: ScheduleData;
   shifts?: Shift[];
   deletedExpenseIds?: string[];
   drafts?: DraftOrder[];
@@ -1924,6 +1954,12 @@ export function applyPulledData(data: PullResponse): number {
 
   if (data.expenseCatalog && Array.isArray(data.expenseCatalog.products)) {
     writeJSON(STORAGE_KEYS.EXPENSE_CATALOG, { catalog: data.expenseCatalog, loadedAt: Date.now() });
+    changed++;
+  }
+
+  // Jadwal staff: selalu diganti utuh (kasir tidak mengubahnya).
+  if (isScheduleData(data.schedule)) {
+    writeJSON(STORAGE_KEYS.SCHEDULE, { ...data.schedule, loadedAt: Date.now() });
     changed++;
   }
 
@@ -2106,6 +2142,7 @@ async function pullFromCloud(
       const catalogAt = readJSON<{ loadedAt: number } | null>(STORAGE_KEYS.EXPENSE_CATALOG, null)?.loadedAt ?? 0;
       if (page === 0 && Date.now() - catalogAt >= 5 * 60_000) url.searchParams.set('expenseCatalog', '1');
       if (page === 0) url.searchParams.set('saleStocks', '1');
+      if (page === 0 && Date.now() - (getSchedule()?.loadedAt ?? 0) >= 2 * 60_000) url.searchParams.set('schedule', '1');
       url.searchParams.set('device', getDeviceCode());
 
       const res = await fetch(url.toString(), { method: 'GET', headers: syncHeaders(apiKey), cache: 'no-store' });

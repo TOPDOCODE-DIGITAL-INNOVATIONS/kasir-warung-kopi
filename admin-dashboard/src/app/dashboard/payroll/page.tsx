@@ -13,12 +13,22 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
   const today = dayKey(new Date())
   const period = resolvePeriod(sp.m, today)
 
-  const [empRes, payRes] = await Promise.all([
+  const nextMonthStart = `${shiftPeriod(period, 1)}-01`
+  const [empRes, payRes, schedRes] = await Promise.all([
     supabase.from('employees').select('id, name, job_title, base_salary, pay_cycle, is_active, note')
       .eq('business_id', scoped).order('name').limit(1000),
     supabase.from('salary_payments').select('id, employee_id, employee_name, period, amount, paid_date, note, created_by')
       .eq('business_id', scoped).eq('period', period).limit(1000),
+    // Estimasi saja; kegagalan memuat jadwal tidak boleh mengganggu halaman gaji.
+    supabase.from('schedule_assignments').select('employee_id, work_date')
+      .eq('business_id', scoped).gte('work_date', `${period}-01`).lt('work_date', nextMonthStart).limit(10000),
   ])
+  const scheduled = new Map<string, Set<string>>()
+  for (const row of (schedRes.data ?? []) as { employee_id: string; work_date: string }[]) {
+    if (!scheduled.has(row.employee_id)) scheduled.set(row.employee_id, new Set())
+    scheduled.get(row.employee_id)!.add(row.work_date)
+  }
+  const scheduledDays = Object.fromEntries([...scheduled].map(([id, days]) => [id, days.size]))
   const employees = (empRes.data ?? []) as Employee[]
   const payments = (payRes.data ?? []) as SalaryPayment[]
   const loadError = empRes.error || payRes.error
@@ -54,7 +64,7 @@ export default async function PayrollPage({ searchParams }: { searchParams: Prom
       </div>
 
       <PayrollClient key={`${businessId ?? 'none'}-${period}`} businessId={businessId ?? ''} period={period}
-        periodName={periodLabel(period)} today={today} rows={rows} employees={employees} />
+        periodName={periodLabel(period)} today={today} rows={rows} employees={employees} scheduledDays={scheduledDays} />
     </div>
   )
 }

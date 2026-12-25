@@ -1,0 +1,76 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import vm from 'node:vm'
+import ts from 'typescript'
+
+function load(name) {
+  const target = { exports: {} }
+  const source = fs.readFileSync(fileURLToPath(new URL(`../src/app/dashboard/${name}.ts`, import.meta.url)), 'utf8')
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
+  vm.runInNewContext(compiled, { module: target, exports: target.exports, Intl, Date, Math, Number, Map, Set, String, Array, require: (n) => { throw new Error(`Unexpected dependency ${n}`) } })
+  return target.exports
+}
+const d = load('schedule/domain')
+const emp = (id, name, active = true) => ({ id, name, job_title: null, is_active: active })
+const asg = (id, work_date, shift_id, employee_id, extra = {}) => ({ id, work_date, shift_id, employee_id, original_employee_id: null, change_reason: null, ...extra })
+
+test('weeks start on Monday', () => {
+  assert.equal(d.weekStart('2026-12-25'), '2026-12-21') // Friday
+  assert.equal(d.weekStart('2026-12-27'), '2026-12-21') // Sunday belongs to the week that began Monday
+  assert.equal(d.weekStart('2026-12-21'), '2026-12-21')
+  assert.equal(d.addDays('2026-12-31', 1), '2027-01-01')
+})
+
+test('range resolution for week and month', () => {
+  const week = d.resolveRange('week', '2026-12-25', '2026-12-25')
+  assert.deepEqual([week.from, week.to, week.days.length], ['2026-12-21', '2026-12-27', 7])
+  const month = d.resolveRange('month', '2026-02', '2026-12-25')
+  assert.deepEqual([month.from, month.to, month.days.length], ['2026-02-01', '2026-02-28', 28])
+  assert.equal(d.resolveRange('month', '2028-02', '2026-12-25').days.length, 29)
+  const fallback = d.resolveRange('x', 'bogus', '2026-12-25')
+  assert.deepEqual([fallback.mode, fallback.from], ['week', '2026-12-21'])
+  assert.equal(d.resolveRange('month', undefined, '2026-12-25').anchor, '2026-12')
+  assert.equal(d.prevAnchor(month), '2026-01')
+  assert.equal(d.nextAnchor(month), '2026-03')
+  assert.equal(d.prevAnchor(week), '2026-12-14')
+  assert.equal(d.nextAnchor(week), '2026-12-28')
+})
+
+test('invalid dates are rejected', () => {
+  assert.equal(d.validDate('2026-02-30'), false)
+  assert.equal(d.validDate('2026-12-25'), true)
+  assert.equal(d.validDate(undefined), false)
+})
+
+test('cells are grouped per date and shift, sorted by name', () => {
+  const employees = [emp('a', 'Budi'), emp('b', 'Andi')]
+  const cells = d.groupCells([asg('1', '2026-12-21', 's1', 'a'), asg('2', '2026-12-21', 's1', 'b'), asg('3', '2026-12-22', 's1', 'a')], employees)
+  assert.deepEqual([...cells.get(d.cellKey('2026-12-21', 's1')).map(a => a.id)], ['2', '1'])
+  assert.equal(cells.get(d.cellKey('2026-12-22', 's1')).length, 1)
+  assert.equal(cells.get(d.cellKey('2026-12-23', 's1')), undefined)
+})
+
+test('same person in two shifts on one day is flagged as overlap', () => {
+  const overlaps = d.overlapKeys([asg('1', '2026-12-21', 's1', 'a'), asg('2', '2026-12-21', 's2', 'a'), asg('3', '2026-12-22', 's1', 'a')])
+  assert.deepEqual([...overlaps], ['2026-12-21|a'])
+})
+
+test('work day estimate counts distinct dates, not shifts', () => {
+  const employees = [emp('a', 'Andi'), emp('b', 'Budi'), emp('c', 'Citra'), emp('d', 'Dewi', false), emp('e', 'Eko', false)]
+  const rows = d.workDayEstimate([
+    asg('1', '2026-12-21', 's1', 'a'), asg('2', '2026-12-21', 's2', 'a'), asg('3', '2026-12-22', 's1', 'a'),
+    asg('4', '2026-12-21', 's1', 'b'), asg('5', '2026-12-23', 's1', 'd'),
+  ], employees)
+  assert.deepEqual(rows.map(r => [r.employee.id, r.days, r.shifts]), [['a', 2, 3], ['b', 1, 1], ['d', 1, 1], ['c', 0, 0]])
+})
+
+test('shift name and reason validation', () => {
+  assert.equal(d.validateShiftName('  Pagi '), 'Pagi')
+  assert.throws(() => d.validateShiftName(' '), /Nama shift/)
+  assert.throws(() => d.validateShiftName('x'.repeat(41)), /Nama shift/)
+  assert.equal(d.validateReason('  '), null)
+  assert.equal(d.validateReason(' Sakit '), 'Sakit')
+  assert.throws(() => d.validateReason('x'.repeat(201)), /Alasan/)
+})

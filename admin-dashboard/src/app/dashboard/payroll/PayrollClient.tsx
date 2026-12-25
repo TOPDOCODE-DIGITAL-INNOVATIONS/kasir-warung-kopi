@@ -16,14 +16,14 @@ const input = ui.inputBare
 const fmtDate = new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeZone: 'UTC' })
 const date = (d: string) => fmtDate.format(new Date(`${d}T00:00:00Z`))
 
-type Props = { businessId: string; period: string; periodName: string; today: string; rows: PayrollRow[]; employees: Employee[] }
+type Props = { businessId: string; period: string; periodName: string; today: string; rows: PayrollRow[]; employees: Employee[]; scheduledDays: Record<string, number> }
 type Dialog =
   | { kind: 'employee'; employee: Employee | null }
   | { kind: 'pay'; employee: Employee }
   | { kind: 'cancel'; payment: SalaryPayment }
   | { kind: 'delete'; employee: Employee }
 
-export default function PayrollClient({ businessId, period, periodName, today, rows, employees }: Props) {
+export default function PayrollClient({ businessId, period, periodName, today, rows, employees, scheduledDays }: Props) {
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [flash, setFlash] = useState<PayrollActionResult | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
@@ -60,7 +60,7 @@ export default function PayrollClient({ businessId, period, periodName, today, r
                     <p className="mt-0.5 text-xs text-gray-500">
                       {payment
                         ? [`Dibayar ${date(payment.paid_date)}`, payment.created_by, payment.note].filter(Boolean).join(' · ')
-                        : [employee.job_title, `Gaji pokok ${rupiah(employee.base_salary)}`].filter(Boolean).join(' · ')}
+                        : [employee.job_title, `Gaji pokok ${rupiah(employee.base_salary)}`, scheduledDays[employee.id] ? `Terjadwal ${scheduledDays[employee.id]} hari (estimasi)` : null].filter(Boolean).join(' · ')}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-2">

@@ -2,6 +2,7 @@ import { CashierRole } from '../types';
 
 export type Permission =
   | 'pos' // transaksi kasir
+  | 'schedule' // lihat jadwal staff (read-only)
   | 'history' // lihat riwayat & lunasi bon
   | 'cancelTransaction' // batalkan nota
   | 'editTransaction' // koreksi transaksi yang salah catat
@@ -14,9 +15,9 @@ export type Permission =
   | 'dataAdmin'; // backup, import, reset data
 
 const ROLE_PERMISSIONS: Record<CashierRole, Permission[]> = {
-  Kasir: ['pos', 'history', 'expenses'],
-  Supervisor: ['pos', 'history', 'expenses', 'manageExpenses', 'cancelTransaction', 'editTransaction', 'menu', 'reports'],
-  Owner: ['pos', 'history', 'expenses', 'manageExpenses', 'cancelTransaction', 'editTransaction', 'menu', 'reports', 'cashiers', 'settings', 'dataAdmin'],
+  Kasir: ['pos', 'schedule', 'history', 'expenses'],
+  Supervisor: ['pos', 'schedule', 'history', 'expenses', 'manageExpenses', 'cancelTransaction', 'editTransaction', 'menu', 'reports'],
+  Owner: ['pos', 'schedule', 'history', 'expenses', 'manageExpenses', 'cancelTransaction', 'editTransaction', 'menu', 'reports', 'cashiers', 'settings', 'dataAdmin'],
 };
 
 export function can(role: CashierRole | undefined, permission: Permission): boolean {

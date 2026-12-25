@@ -745,6 +745,30 @@ function rowToExpense(r: Row): Row {
 
 type Page = { rows: Row[]; next: string | null; more: boolean }
 
+/** Jadwal staff (read-only untuk kasir): jendela tanggal tetap, selalu dikirim utuh. */
+const SCHEDULE_PAST_DAYS = 8
+const SCHEDULE_FUTURE_DAYS = 62
+async function fetchSchedule(supabase: SupabaseClient, businessId: string) {
+  const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10)
+  const from = day(-SCHEDULE_PAST_DAYS), to = day(SCHEDULE_FUTURE_DAYS)
+  const [shifts, entries, employees] = await Promise.all([
+    supabase.from('schedule_shifts').select('id,name,sort_order').eq('business_id', businessId).eq('is_active', true).order('sort_order').limit(100),
+    supabase.from('schedule_assignments').select('id,work_date,shift_id,employee_id,original_employee_id')
+      .eq('business_id', businessId).gte('work_date', from).lte('work_date', to).order('work_date').limit(5000),
+    supabase.from('employees').select('id,name').eq('business_id', businessId).limit(1000),
+  ])
+  if (shifts.error || entries.error || employees.error) throw shifts.error ?? entries.error ?? employees.error
+  const names = new Map((employees.data ?? []).map((e: Row) => [String(e.id), String(e.name)]))
+  return {
+    from, to,
+    shifts: (shifts.data ?? []).map((s: Row) => ({ id: String(s.id), name: String(s.name) })),
+    entries: (entries.data ?? []).filter((a: Row) => names.has(String(a.employee_id))).map((a: Row) => ({
+      id: String(a.id), date: String(a.work_date), shiftId: String(a.shift_id), employee: names.get(String(a.employee_id)) as string,
+      replacedFrom: a.original_employee_id ? names.get(String(a.original_employee_id)) ?? null : null,
+    })),
+  }
+}
+
 /** Ambil satu halaman baris yang synced_at >= cursor, urut naik. */
 async function fetchPage(
   supabase: SupabaseClient,
@@ -804,7 +828,7 @@ async function handlePull(request: Request, log: SyncLog) {
     const draftCursor = cur('draft')
     const init = params.get('init') === '1' || !txCursor
 
-    const [tx, exp, shift, del, draft, expenseCatalog, saleStocks] = await Promise.all([
+    const [tx, exp, shift, del, draft, expenseCatalog, saleStocks, schedule] = await Promise.all([
       fetchPage(supabase, 'transactions', businessId, txCursor, 'synced_at', (q) =>
         init
           ? q.or(`created_at.gte."${daysAgo(INITIAL_TX_DAYS)}",and(payment_type.eq.hutang,debt_status.eq.unpaid)`)
@@ -829,6 +853,10 @@ async function handlePull(request: Request, log: SyncLog) {
         ? expensePurchaseCatalog(supabase, business, '', OFFLINE_PRODUCT_LIMIT).catch(() => undefined)
         : undefined,
       params.get('saleStocks') === '1' ? fetchSaleStocks(supabase, businessId) : undefined,
+      // Jadwal tidak boleh menggagalkan sync: tabel belum ada / error -> kasir memakai salinan terakhir.
+      params.get('schedule') === '1'
+        ? fetchSchedule(supabase, businessId).catch((e) => { console.error('sync pull: schedule', e); return undefined })
+        : undefined,
     ])
 
     const configUpdatedAt = business.pos_config_updated_at
@@ -848,6 +876,7 @@ async function handlePull(request: Request, log: SyncLog) {
       expenses: exp.rows.map(rowToExpense),
       expenseCatalog,
       saleStocks,
+      schedule,
       shifts: shift.rows.map((r) => (r.raw && typeof r.raw === 'object' ? r.raw : { id: r.id })),
       deletedExpenseIds: del.rows.filter((r) => r.kind === 'expense').map((r) => r.id),
       drafts: draft.rows.map((r) => (r.raw && typeof r.raw === 'object' ? r.raw : null)).filter(Boolean),
