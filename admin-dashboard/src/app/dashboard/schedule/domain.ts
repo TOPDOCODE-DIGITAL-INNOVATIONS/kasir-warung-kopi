@@ -65,13 +65,27 @@ export function nextAnchor(r: Range): string {
 }
 
 const dayFmt = new Intl.DateTimeFormat('id-ID', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+const weekdayFmt = new Intl.DateTimeFormat('id-ID', { weekday: 'short', timeZone: 'UTC' })
+const shortDateFmt = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' })
 const rangeFmt = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
 const monthFmt = new Intl.DateTimeFormat('id-ID', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 export const dayLabel = (d: string) => dayFmt.format(new Date(`${d}T00:00:00Z`))
+export function dayParts(d: string): { weekday: string; date: string; weekend: boolean } {
+  const dt = new Date(`${d}T00:00:00Z`)
+  const dow = dt.getUTCDay()
+  return { weekday: weekdayFmt.format(dt), date: shortDateFmt.format(dt), weekend: dow === 0 || dow === 6 }
+}
 export function rangeLabel(r: Range): string {
   return r.mode === 'month'
     ? monthFmt.format(new Date(`${r.anchor}-01T00:00:00Z`))
     : `${rangeFmt.format(new Date(`${r.from}T00:00:00Z`))} – ${rangeFmt.format(new Date(`${r.to}T00:00:00Z`))}`
+}
+
+export function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  if (parts.length === 0) return '?'
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
 }
 
 /** Penugasan dikelompokkan per `tanggal|shift`, urut nama pegawai. */
@@ -115,6 +129,120 @@ export function workDayEstimate(assignments: Assignment[], employees: ScheduleEm
     .map(employee => ({ employee, days: days.get(employee.id)?.size ?? 0, shifts: shifts.get(employee.id) ?? 0 }))
     .filter(row => row.employee.is_active || row.days > 0)
     .sort((a, b) => b.days - a.days || a.employee.name.localeCompare(b.employee.name, 'id'))
+}
+
+// ---------------------------------------------------------------------------
+// Draft lokal & selisih (diff) untuk penyimpanan batch sekali klik
+// ---------------------------------------------------------------------------
+
+export const DRAFT_ID_PREFIX = 'draft:'
+export const isDraftId = (id: string) => id.startsWith(DRAFT_ID_PREFIX)
+
+/** Tambah atau hapus pegawai pada satu sel di draft lokal. Jika mengembalikan penugasan asal dari DB, ID aslinya dipulihkan. */
+export function toggleDraftEmployee(
+  current: Assignment[],
+  initial: Assignment[],
+  workDate: string,
+  shiftId: string,
+  employeeId: string
+): Assignment[] {
+  const existing = current.find(a => a.work_date === workDate && a.shift_id === shiftId && a.employee_id === employeeId)
+  if (existing) {
+    return current.filter(a => a.id !== existing.id)
+  }
+  const currentIds = new Set(current.map(a => a.id))
+  const restorable = initial.find(
+    a => a.work_date === workDate && a.shift_id === shiftId && a.employee_id === employeeId && !currentIds.has(a.id)
+  )
+  if (restorable) return [...current, restorable]
+  return [
+    ...current,
+    {
+      id: `${DRAFT_ID_PREFIX}${workDate}|${shiftId}|${employeeId}`,
+      work_date: workDate,
+      shift_id: shiftId,
+      employee_id: employeeId,
+      original_employee_id: null,
+      change_reason: null,
+    },
+  ]
+}
+
+export function removeDraftAssignment(current: Assignment[], assignmentId: string): Assignment[] {
+  return current.filter(a => a.id !== assignmentId)
+}
+
+/** Ganti pegawai pada satu penugasan di draft lokal (menjaga original_employee_id sama seperti RPC admin_replace_schedule). */
+export function replaceDraftEmployee(
+  current: Assignment[],
+  assignmentId: string,
+  newEmployeeId: string,
+  reason: string | null
+): Assignment[] {
+  const target = current.find(a => a.id === assignmentId)
+  if (!target) return current
+  if (target.employee_id === newEmployeeId) return current
+  if (current.some(a => a.id !== assignmentId && a.work_date === target.work_date && a.shift_id === target.shift_id && a.employee_id === newEmployeeId)) {
+    return current
+  }
+  if (isDraftId(target.id)) {
+    return current.map(a =>
+      a.id === assignmentId
+        ? { ...a, id: `${DRAFT_ID_PREFIX}${a.work_date}|${a.shift_id}|${newEmployeeId}`, employee_id: newEmployeeId }
+        : a
+    )
+  }
+  const origin = target.original_employee_id ?? target.employee_id
+  const backToOrigin = newEmployeeId === origin
+  return current.map(a =>
+    a.id === assignmentId
+      ? {
+          ...a,
+          employee_id: newEmployeeId,
+          original_employee_id: backToOrigin ? null : origin,
+          change_reason: backToOrigin ? null : reason,
+        }
+      : a
+  )
+}
+
+export type ScheduleDiff = {
+  additions: { work_date: string; shift_id: string; employee_id: string }[]
+  removals: string[]
+  replacements: { id: string; employee_id: string; reason: string | null }[]
+  totalChanges: number
+}
+
+/** Hitung perubahan bersih antara data database (initial) dan draft saat ini (current). */
+export function computeScheduleDiff(initial: Assignment[], current: Assignment[]): ScheduleDiff {
+  const initialById = new Map(initial.map(a => [a.id, a]))
+  const currentById = new Map(current.map(a => [a.id, a]))
+
+  const removals: string[] = []
+  const replacements: ScheduleDiff['replacements'] = []
+  const additions: ScheduleDiff['additions'] = []
+
+  for (const orig of initial) {
+    const cur = currentById.get(orig.id)
+    if (!cur) {
+      removals.push(orig.id)
+    } else if (cur.employee_id !== orig.employee_id || (cur.change_reason ?? null) !== (orig.change_reason ?? null)) {
+      replacements.push({ id: orig.id, employee_id: cur.employee_id, reason: cur.change_reason ?? null })
+    }
+  }
+
+  for (const cur of current) {
+    if (!initialById.has(cur.id)) {
+      additions.push({ work_date: cur.work_date, shift_id: cur.shift_id, employee_id: cur.employee_id })
+    }
+  }
+
+  return {
+    additions,
+    removals,
+    replacements,
+    totalChanges: additions.length + removals.length + replacements.length,
+  }
 }
 
 export function validateShiftName(value: unknown): string {

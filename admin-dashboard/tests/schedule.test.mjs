@@ -74,3 +74,44 @@ test('shift name and reason validation', () => {
   assert.equal(d.validateReason(' Sakit '), 'Sakit')
   assert.throws(() => d.validateReason('x'.repeat(201)), /Alasan/)
 })
+
+test('draft toggling, replacement, and batch diff compute clean net changes', () => {
+  const initial = [
+    asg('id-1', '2026-12-21', 's1', 'a'),
+    asg('id-2', '2026-12-21', 's1', 'b'),
+  ]
+  // Tambah baru lalu hapus lagi -> nol perubahan
+  let draft = d.toggleDraftEmployee(initial, initial, '2026-12-22', 's1', 'a')
+  assert.equal(d.computeScheduleDiff(initial, draft).totalChanges, 1)
+  draft = d.toggleDraftEmployee(draft, initial, '2026-12-22', 's1', 'a')
+  assert.equal(d.computeScheduleDiff(initial, draft).totalChanges, 0)
+
+  // Hapus data DB lalu tambah ulang pegawai yang sama -> memulihkan ID asli, nol perubahan
+  draft = d.toggleDraftEmployee(initial, initial, '2026-12-21', 's1', 'a')
+  assert.deepEqual([...d.computeScheduleDiff(initial, draft).removals], ['id-1'])
+  draft = d.toggleDraftEmployee(draft, initial, '2026-12-21', 's1', 'a')
+  assert.equal(d.computeScheduleDiff(initial, draft).totalChanges, 0)
+
+  // Gabungan: hapus id-2, ganti id-1 ke c dengan alasan, tambah baru di tgl 22
+  draft = d.removeDraftAssignment(initial, 'id-2')
+  draft = d.replaceDraftEmployee(draft, 'id-1', 'c', 'Sakit')
+  draft = d.toggleDraftEmployee(draft, initial, '2026-12-22', 's2', 'b')
+  const diff = JSON.parse(JSON.stringify(d.computeScheduleDiff(initial, draft)))
+  assert.deepEqual(diff.removals, ['id-2'])
+  assert.deepEqual(diff.replacements, [{ id: 'id-1', employee_id: 'c', reason: 'Sakit' }])
+  assert.deepEqual(diff.additions, [{ work_date: '2026-12-22', shift_id: 's2', employee_id: 'b' }])
+  assert.equal(diff.totalChanges, 3)
+
+  // Mengembalikan penggantian ke pegawai asal menghapus tanda ganti
+  const reverted = d.replaceDraftEmployee(draft, 'id-1', 'a', null)
+  assert.equal(d.computeScheduleDiff(initial, reverted).replacements.length, 0)
+  assert.equal(reverted.find(x => x.id === 'id-1').original_employee_id, null)
+})
+
+test('initials and dayParts helpers', () => {
+  assert.equal(d.initials('Fajar Prayoga'), 'FP')
+  assert.equal(d.initials('Wulan'), 'WU')
+  assert.equal(d.initials(''), '?')
+  assert.equal(d.dayParts('2026-12-26').weekend, true) // Saturday
+  assert.equal(d.dayParts('2026-12-28').weekend, false) // Monday
+})

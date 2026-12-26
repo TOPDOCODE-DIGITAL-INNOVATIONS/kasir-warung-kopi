@@ -98,3 +98,118 @@ export async function replaceSchedule(form: FormData): Promise<ScheduleActionRes
     return { success: true, message: data?.overlap ? 'Pegawai diganti. Perhatian: pengganti juga bertugas di shift lain pada hari ini.' : 'Pegawai diganti.' }
   } catch (error) { return fail(error, 'Pegawai belum berhasil diganti.') }
 }
+
+type BatchPayload = {
+  additions?: { work_date?: unknown; shift_id?: unknown; employee_id?: unknown }[]
+  removals?: unknown[]
+  replacements?: { id?: unknown; employee_id?: unknown; reason?: unknown }[]
+}
+
+const MAX_BATCH_CHANGES = 500
+
+/** Simpan banyak perubahan jadwal sekaligus (hapus, ganti, tambah) dalam satu permintaan. */
+export async function saveScheduleBatch(form: FormData): Promise<ScheduleActionResult> {
+  try {
+    await assertWritable()
+    const business = field(form, 'business_id')
+    const raw = field(form, 'changes')
+    if (!raw) throw new Error('Tidak ada perubahan untuk disimpan.')
+
+    let parsed: BatchPayload
+    try { parsed = JSON.parse(raw) as BatchPayload } catch { throw new Error('Format perubahan jadwal tidak valid.') }
+
+    const rawAdditions = Array.isArray(parsed.additions) ? parsed.additions : []
+    const rawRemovals = Array.isArray(parsed.removals) ? parsed.removals : []
+    const rawReplacements = Array.isArray(parsed.replacements) ? parsed.replacements : []
+
+    const total = rawAdditions.length + rawRemovals.length + rawReplacements.length
+    if (total === 0) return { success: true, message: 'Tidak ada perubahan untuk disimpan.' }
+    if (total > MAX_BATCH_CHANGES) throw new Error(`Maksimal ${MAX_BATCH_CHANGES} perubahan dalam sekali simpan.`)
+
+    const removals = [...new Set(rawRemovals.map(id => uuid(String(id ?? '').trim(), 'ID jadwal tidak valid.')))]
+    const replacements = rawReplacements.map(item => ({
+      id: uuid(String(item?.id ?? '').trim(), 'ID jadwal yang diganti tidak valid.'),
+      employee_id: uuid(String(item?.employee_id ?? '').trim(), 'Pilih pegawai pengganti.'),
+      reason: validateReason(item?.reason),
+    }))
+    const additionMap = new Map<string, { work_date: string; shift_id: string; employee_id: string }>()
+    for (const item of rawAdditions) {
+      const work_date = String(item?.work_date ?? '').trim()
+      if (!validDate(work_date)) throw new Error('Tanggal jadwal tidak valid.')
+      const shift_id = uuid(String(item?.shift_id ?? '').trim(), 'Shift tidak valid.')
+      const employee_id = uuid(String(item?.employee_id ?? '').trim(), 'Pegawai tidak valid.')
+      additionMap.set(`${work_date}|${shift_id}|${employee_id}`, { work_date, shift_id, employee_id })
+    }
+    const additions = [...additionMap.values()]
+
+    const { supabase } = await requireBusinessContext(business)
+
+    // Validasi pegawai & shift sebelum mulai menulis agar tidak berhenti di tengah jalan.
+    const employeeIds = [...new Set([...additions.map(a => a.employee_id), ...replacements.map(r => r.employee_id)])]
+    if (employeeIds.length) {
+      const { data: emps, error } = await supabase.from('employees').select('id, name, is_active').eq('business_id', business).in('id', employeeIds)
+      if (error) throw new Error('Gagal memeriksa daftar pegawai.')
+      const empMap = new Map((emps ?? []).map(e => [e.id, e]))
+      for (const id of employeeIds) {
+        const emp = empMap.get(id)
+        if (!emp) throw new Error('Ada pegawai yang tidak ditemukan di cabang aktif. Muat ulang halaman.')
+        if (!emp.is_active) throw new Error(`${emp.name} sudah nonaktif dan tidak dapat dijadwalkan.`)
+      }
+    }
+
+    const shiftIds = [...new Set(additions.map(a => a.shift_id))]
+    if (shiftIds.length) {
+      const { data: existingShifts, error } = await supabase.from('schedule_shifts').select('id').eq('business_id', business).in('id', shiftIds)
+      if (error) throw new Error('Gagal memeriksa daftar shift.')
+      if ((existingShifts ?? []).length !== shiftIds.length) {
+        throw new Error('Ada shift yang sudah dihapus. Muat ulang halaman.')
+      }
+    }
+
+    // Urutan aman: hapus -> ganti -> tambah, agar tidak bentrok unique constraint dalam sel yang sama.
+    if (removals.length) {
+      const { error } = await supabase.from('schedule_assignments').delete().eq('business_id', business).in('id', removals)
+      if (error) throw new Error('Sebagian jadwal belum berhasil dihapus.')
+    }
+
+    let hasOverlap = false
+    for (const item of replacements) {
+      const { data, error } = await supabase.rpc('admin_replace_schedule', {
+        p_business: business, p_assignment: item.id, p_employee: item.employee_id, p_reason: item.reason,
+      })
+      if (error) throw new Error(error.message)
+      if (data?.overlap) hasOverlap = true
+    }
+
+    if (additions.length) {
+      const rows = additions.map(a => ({ business_id: business, ...a }))
+      const { error } = await supabase.from('schedule_assignments')
+        .upsert(rows, { onConflict: 'business_id,work_date,shift_id,employee_id', ignoreDuplicates: true })
+      if (error) throw new Error('Sebagian jadwal baru belum berhasil disimpan.')
+
+      if (!hasOverlap) {
+        const affectedDates = [...new Set(additions.map(a => a.work_date))]
+        const affectedEmps = [...new Set(additions.map(a => a.employee_id))]
+        const { data: dayRows } = await supabase.from('schedule_assignments').select('work_date, employee_id')
+          .eq('business_id', business).in('work_date', affectedDates).in('employee_id', affectedEmps)
+        const counts = new Map<string, number>()
+        for (const r of dayRows ?? []) {
+          const k = `${r.work_date}|${r.employee_id}`
+          const next = (counts.get(k) ?? 0) + 1
+          if (next > 1) { hasOverlap = true; break }
+          counts.set(k, next)
+        }
+      }
+    }
+
+    refresh()
+    const summary: string[] = []
+    if (additions.length) summary.push(`${additions.length} ditambahkan`)
+    if (replacements.length) summary.push(`${replacements.length} diganti`)
+    if (removals.length) summary.push(`${removals.length} dihapus`)
+    return {
+      success: true,
+      message: `Jadwal disimpan (${summary.join(', ')}).${hasOverlap ? ' Perhatian: ada pegawai yang bertugas di lebih dari satu shift pada hari yang sama.' : ''}`,
+    }
+  } catch (error) { return fail(error, 'Perubahan jadwal belum berhasil disimpan.') }
+}
