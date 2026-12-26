@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Wallet,
   Store,
+  CalendarDays,
 } from 'lucide-react';
 import { Cashier, Shift, StoreSettings } from '../types';
 import { formatIDR, getConnectedBranch } from '../lib/storage';
@@ -169,6 +170,20 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             <Wallet className="w-4 h-4" />
             <span>Pengeluaran</span>
+          </button>
+          )}
+
+          {can(activeCashier.role, 'schedule') && (
+          <button
+            onClick={() => setActiveTab('schedule')}
+            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg font-bold text-xs transition-all ${
+              activeTab === 'schedule'
+                ? 'bg-[#D7CCC8] text-[#3E2723] shadow'
+                : 'text-white/80 hover:bg-[#5D4037] hover:text-white'
+            }`}
+          >
+            <CalendarDays className="w-4 h-4" />
+            <span>Jadwal</span>
           </button>
           )}
 

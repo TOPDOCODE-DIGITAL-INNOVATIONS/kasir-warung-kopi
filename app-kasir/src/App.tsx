@@ -25,15 +25,17 @@ import { MenuManagement } from './components/MenuManagement';
 import { CashierManagement } from './components/CashierManagement';
 import { ReportsScreen } from './components/ReportsScreen';
 import { ExpensesScreen } from './components/ExpensesScreen';
+import { ScheduleScreen } from './components/ScheduleScreen';
 import { SettingsModal } from './components/SettingsModal';
 import { CashierSwitchModal } from './components/CashierSwitchModal';
 
-export type AppTab = 'pos' | 'history' | 'expenses' | 'menu' | 'cashiers' | 'reports' | 'settings';
+export type AppTab = 'pos' | 'history' | 'expenses' | 'schedule' | 'menu' | 'cashiers' | 'reports' | 'settings';
 
 export const TAB_PERMISSION: Record<AppTab, Permission> = {
   pos: 'pos',
   history: 'history',
   expenses: 'expenses',
+  schedule: 'schedule',
   menu: 'menu',
   cashiers: 'cashiers',
   reports: 'reports',
@@ -166,6 +168,8 @@ function PosApp() {
         {activeTab === 'expenses' && canAccessTab && (
           <ExpensesScreen activeCashier={activeCashier} activeShift={activeShift} />
         )}
+
+        {activeTab === 'schedule' && canAccessTab && <ScheduleScreen activeCashier={activeCashier} />}
 
         {activeTab === 'menu' && canAccessTab && <MenuManagement />}
 

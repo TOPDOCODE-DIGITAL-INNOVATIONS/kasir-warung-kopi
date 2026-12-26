@@ -24,7 +24,9 @@ import {
   addExpenseBatch,
   updateExpense,
   deleteExpense,
+  EXPENSE_CATEGORIES,
   getExpenses,
+  initLocalStorage,
   getExpensePurchaseCatalog,
   performCloudSync,
   getUnsyncedCount,
@@ -370,6 +372,45 @@ describe('pengeluaran', () => {
   it('pengeluaran bulanan tersimpan dan ikut backup', () => {
     addExpense({ scope: 'monthly', date: toMonthKey(new Date()), category: 'Sewa Tempat', amount: 1500000, createdBy: 'Owner' });
     expect(JSON.parse(exportDataAsJSON()).expenses).toHaveLength(1);
+  });
+
+  it('gaji karyawan tidak tersedia, tidak disimpan dari sync, dan dibersihkan dari daftar pengeluaran kasir', () => {
+    expect(EXPENSE_CATEGORIES.monthly).not.toContain('Gaji Karyawan');
+    expect(() =>
+      addExpense({ scope: 'monthly', date: '2026-11', category: 'Gaji Karyawan', amount: 2500000, createdBy: 'Owner' })
+    ).toThrow(/gaji/i);
+
+    const normal = addExpense({ scope: 'monthly', date: '2026-11', category: 'Listrik', amount: 500000, createdBy: 'Owner' });
+    expect(() =>
+      updateExpense(normal.id, { scope: 'monthly', date: '2026-11', category: 'Gaji Karyawan', amount: 500000, note: '' }, normal)
+    ).toThrow(/gaji/i);
+
+    // Simulasikan cache lama dari server yang sudah memuat pengeluaran gaji
+    localStorage.setItem(
+      'warkop_pos_expenses',
+      JSON.stringify([
+        normal,
+        { id: 'EXP-SALARY-1', scope: 'monthly', date: '2026-11', category: 'Gaji Karyawan', amount: 2500000, note: 'Gaji Budi', createdBy: 'Owner', createdAt: '2026-11-25T00:00:00Z', isSynced: true, salaryPaymentId: '1' },
+        { id: 'EXP-OLD-GAJI', scope: 'monthly', date: '2026-11', category: 'Gaji Karyawan', amount: 1500000, note: 'Gaji Ani', createdBy: 'Owner', createdAt: '2026-11-25T00:00:00Z', isSynced: true },
+      ])
+    );
+    expect(getExpenses().map((e) => e.id)).toEqual([normal.id]);
+
+    // Migrasi startup membersihkan cache gaji lama tanpa membuang pengeluaran lain
+    __resetStorageStateForTests();
+    initLocalStorage();
+    expect(JSON.parse(localStorage.getItem('warkop_pos_expenses')!).map((e: { id: string }) => e.id)).toEqual([normal.id]);
+
+    // Pull dari server juga mengabaikan pengeluaran gaji dan menghapus jika kategori berubah menjadi gaji
+    applyPulledData({
+      expenses: [
+        { id: 'EXP-SALARY-2', scope: 'monthly', date: '2026-11', category: 'Gaji Karyawan', amount: 2500000, note: 'Gaji Cici', createdBy: 'Owner', createdAt: '2026-11-26T00:00:00Z', salaryPaymentId: '2' },
+        { id: 'EXP-MANUAL-GAJI', scope: 'monthly', date: '2026-11', category: 'Gaji Karyawan', amount: 1000000, note: 'Gaji part-time', createdBy: 'Owner', createdAt: '2026-11-26T00:00:00Z' },
+        { id: 'EXP-RENT', scope: 'monthly', date: '2026-11', category: 'Sewa Tempat', amount: 3000000, note: 'Sewa', createdBy: 'Owner', createdAt: '2026-11-26T00:00:00Z' },
+      ],
+    });
+    expect(getExpenses().map((e) => e.id).sort()).toEqual([normal.id, 'EXP-RENT'].sort());
+    expect(JSON.parse(exportDataAsJSON()).expenses.map((e: { id: string }) => e.id).sort()).toEqual([normal.id, 'EXP-RENT'].sort());
   });
 });
 

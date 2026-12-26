@@ -6,6 +6,7 @@ import { readOwnerBilling } from '@/lib/billing/owner-billing'
 import { monitorSync, type SyncLog } from '@/lib/sync-monitor'
 import { parseDeviceHealth } from '@/lib/sync-health'
 import { computeAccess, toDeviceAccess, type DeviceAccess } from '../../../../../shared/billing-access'
+import { isSalaryExpense } from '../../../../../shared/expense-categories'
 import { expenseNoteSuggestions, isExpenseQuantity, type ExpensePurchaseCatalog } from '../../../../../shared/expense-products'
 
 // Sama dengan region database Supabase (Sydney); lihat src/app/layout.tsx.
@@ -112,11 +113,11 @@ async function purchaseFormOptions(supabase: SupabaseClient, business: Business)
     suppliers.push(...data)
     if (data.length < 500) break
   }
-  const { data, error } = await supabase.from('expenses').select('note')
-    .eq('business_id', business.id).is('product_id', null).not('note', 'is', null)
+  const { data, error } = await supabase.from('expenses').select('id,category,note,salary_payment_id')
+    .eq('business_id', business.id).is('product_id', null).is('salary_payment_id', null).not('note', 'is', null)
     .order('created_at', { ascending: false, nullsFirst: false }).order('id').limit(300)
   if (error) throw error
-  return { suppliers, notes: expenseNoteSuggestions(data.map(expense => expense.note), '', 100) }
+  return { suppliers, notes: expenseNoteSuggestions(data.filter(expense => !isSalaryExpense(expense)).map(expense => expense.note), '', 100) }
 }
 
 async function expensePurchaseCatalog(supabase: SupabaseClient, business: Business, term: string, limit: number): Promise<ExpensePurchaseCatalog> {
@@ -745,6 +746,30 @@ function rowToExpense(r: Row): Row {
 
 type Page = { rows: Row[]; next: string | null; more: boolean }
 
+/** Jadwal staff (read-only untuk kasir): jendela tanggal tetap, selalu dikirim utuh. */
+const SCHEDULE_PAST_DAYS = 8
+const SCHEDULE_FUTURE_DAYS = 62
+async function fetchSchedule(supabase: SupabaseClient, businessId: string) {
+  const day = (offset: number) => new Date(Date.now() + offset * 86400000).toISOString().slice(0, 10)
+  const from = day(-SCHEDULE_PAST_DAYS), to = day(SCHEDULE_FUTURE_DAYS)
+  const [shifts, entries, employees] = await Promise.all([
+    supabase.from('schedule_shifts').select('id,name,sort_order').eq('business_id', businessId).eq('is_active', true).order('sort_order').limit(100),
+    supabase.from('schedule_assignments').select('id,work_date,shift_id,employee_id,original_employee_id')
+      .eq('business_id', businessId).gte('work_date', from).lte('work_date', to).order('work_date').limit(5000),
+    supabase.from('employees').select('id,name').eq('business_id', businessId).limit(1000),
+  ])
+  if (shifts.error || entries.error || employees.error) throw shifts.error ?? entries.error ?? employees.error
+  const names = new Map((employees.data ?? []).map((e: Row) => [String(e.id), String(e.name)]))
+  return {
+    from, to,
+    shifts: (shifts.data ?? []).map((s: Row) => ({ id: String(s.id), name: String(s.name) })),
+    entries: (entries.data ?? []).filter((a: Row) => names.has(String(a.employee_id))).map((a: Row) => ({
+      id: String(a.id), date: String(a.work_date), shiftId: String(a.shift_id), employee: names.get(String(a.employee_id)) as string,
+      replacedFrom: a.original_employee_id ? names.get(String(a.original_employee_id)) ?? null : null,
+    })),
+  }
+}
+
 /** Ambil satu halaman baris yang synced_at >= cursor, urut naik. */
 async function fetchPage(
   supabase: SupabaseClient,
@@ -804,15 +829,16 @@ async function handlePull(request: Request, log: SyncLog) {
     const draftCursor = cur('draft')
     const init = params.get('init') === '1' || !txCursor
 
-    const [tx, exp, shift, del, draft, expenseCatalog, saleStocks] = await Promise.all([
+    const [tx, exp, shift, del, draft, expenseCatalog, saleStocks, schedule] = await Promise.all([
       fetchPage(supabase, 'transactions', businessId, txCursor, 'synced_at', (q) =>
         init
           ? q.or(`created_at.gte."${daysAgo(INITIAL_TX_DAYS)}",and(payment_type.eq.hutang,debt_status.eq.unpaid)`)
           : q
       ),
-      fetchPage(supabase, 'expenses', businessId, expCursor, 'synced_at', (q) =>
-        !init ? q : q.gte('date', daysAgo(INITIAL_EXPENSE_DAYS).slice(0, 7))
-      ),
+      fetchPage(supabase, 'expenses', businessId, expCursor, 'synced_at', (q) => {
+        const nonSalary = q.is('salary_payment_id', null)
+        return !init ? nonSalary : nonSalary.gte('date', daysAgo(INITIAL_EXPENSE_DAYS).slice(0, 7))
+      }),
       fetchPage(supabase, 'shifts', businessId, shiftCursor, 'synced_at', (q) =>
         !init ? q : q.gte('start_time', daysAgo(INITIAL_SHIFT_DAYS))
       ),
@@ -829,6 +855,10 @@ async function handlePull(request: Request, log: SyncLog) {
         ? expensePurchaseCatalog(supabase, business, '', OFFLINE_PRODUCT_LIMIT).catch(() => undefined)
         : undefined,
       params.get('saleStocks') === '1' ? fetchSaleStocks(supabase, businessId) : undefined,
+      // Jadwal tidak boleh menggagalkan sync: tabel belum ada / error -> kasir memakai salinan terakhir.
+      params.get('schedule') === '1'
+        ? fetchSchedule(supabase, businessId).catch((e) => { console.error('sync pull: schedule', e); return undefined })
+        : undefined,
     ])
 
     const configUpdatedAt = business.pos_config_updated_at
@@ -836,6 +866,13 @@ async function handlePull(request: Request, log: SyncLog) {
       : null
     const knownConfig = cur('config')
     const sendConfig = !!business.pos_config && configUpdatedAt !== knownConfig
+
+    const visibleExpenses = exp.rows.filter((r) => !isSalaryExpense(r))
+    const hiddenSalaryExpenseIds = exp.rows.filter((r) => isSalaryExpense(r)).map((r) => String(r.id))
+    const deletedExpenseIds = [...new Set([
+      ...del.rows.filter((r) => r.kind === 'expense').map((r) => String(r.id)),
+      ...hiddenSalaryExpenseIds,
+    ])]
 
     return json({
       success: true,
@@ -845,11 +882,12 @@ async function handlePull(request: Request, log: SyncLog) {
       configUpdatedAt,
       config: sendConfig ? business.pos_config : null,
       transactions: tx.rows.map(rowToTransaction),
-      expenses: exp.rows.map(rowToExpense),
+      expenses: visibleExpenses.map(rowToExpense),
       expenseCatalog,
       saleStocks,
+      schedule,
       shifts: shift.rows.map((r) => (r.raw && typeof r.raw === 'object' ? r.raw : { id: r.id })),
-      deletedExpenseIds: del.rows.filter((r) => r.kind === 'expense').map((r) => r.id),
+      deletedExpenseIds,
       drafts: draft.rows.map((r) => (r.raw && typeof r.raw === 'object' ? r.raw : null)).filter(Boolean),
       deletedDraftIds: del.rows.filter((r) => r.kind === 'draft').map((r) => r.id),
       // Cursor kosong (tidak ada data) diisi serverTime agar tarikan berikutnya tidak mengulang dari awal.
