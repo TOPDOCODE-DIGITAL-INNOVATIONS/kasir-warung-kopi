@@ -244,7 +244,7 @@ export const ExpensesScreen: React.FC<ExpensesScreenProps> = ({ activeCashier, a
             <h2 className="font-extrabold text-sm sm:text-base text-[#3E2723] uppercase tracking-tight">
               Catatan Pengeluaran
             </h2>
-            <p className="text-xs text-stone-500">Pengeluaran harian & biaya bulanan (sewa, gaji, listrik)</p>
+            <p className="text-xs text-stone-500">Pengeluaran harian & biaya bulanan (sewa, listrik, operasional)</p>
           </div>
         </div>
         <div className="text-right">

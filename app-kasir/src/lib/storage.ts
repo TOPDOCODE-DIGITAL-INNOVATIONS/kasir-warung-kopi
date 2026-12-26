@@ -20,6 +20,7 @@ import {
 import { hashPin, isValidPin, migrateCashierPins, verifyPin } from './security';
 import { getExpectedDrawerCash, toLocalDateKey } from './reports';
 import { isExpenseQuantity, type ExpensePurchaseCatalog } from '../../../shared/expense-products';
+import { isSalaryExpense, POS_EXPENSE_CATEGORIES } from '../../../shared/expense-categories';
 import { deviceCanSell, type DeviceAccess } from '../../../shared/billing-access';
 import { NEW_BRANCH_CATEGORIES as SHARED_NEW_BRANCH_CATEGORIES, newBranchSettings } from '../../../shared/branch-defaults';
 
@@ -248,6 +249,11 @@ function runMigrations(): void {
     }
   });
   if (txChanged) writeJSON(STORAGE_KEYS.TRANSACTIONS, txs);
+
+  // Hapus cache pengeluaran gaji yang sudah tersinkron di perangkat agar tidak tampil di aplikasi kasir.
+  const exps = readJSON<Expense[]>(STORAGE_KEYS.EXPENSES, []);
+  const keptExps = exps.filter((e) => !isPurgeableSalaryExpense(e));
+  if (keptExps.length !== exps.length) writeJSON(STORAGE_KEYS.EXPENSES, keptExps);
 }
 
 // Initialize LocalStorage with default seeds if empty
@@ -1049,10 +1055,18 @@ function markDraftsSynced(sent: DraftOrder[], sentDeletedIds: string[]): void {
 // PENGELUARAN
 // -------------------------------------------------------------
 
-export { EXPENSE_CATEGORIES } from '../../../shared/expense-categories';
+export { POS_EXPENSE_CATEGORIES as EXPENSE_CATEGORIES };
+
+function isPurgeableSalaryExpense(e: Expense): boolean {
+  return isSalaryExpense(e) && (e.isSynced || !!e.salaryPaymentId || e.id.startsWith('EXP-SALARY-'));
+}
+
+function readAllExpenses(): Expense[] {
+  return readJSON<Expense[]>(STORAGE_KEYS.EXPENSES, []);
+}
 
 export function getExpenses(): Expense[] {
-  return readJSON<Expense[]>(STORAGE_KEYS.EXPENSES, []);
+  return readAllExpenses().filter((e) => !isSalaryExpense(e));
 }
 
 export function getExpensePurchaseCatalog(): ExpensePurchaseCatalog | null {
@@ -1081,6 +1095,9 @@ type NewExpense = Omit<Expense, 'id' | 'createdAt' | 'shiftId'>;
 function prepareExpense(input: NewExpense, createdAt: string): Expense {
   if (!(input.amount > 0)) throw new Error('Nominal pengeluaran harus lebih dari 0.');
   if (!input.category.trim()) throw new Error('Kategori wajib diisi.');
+  if (isSalaryExpense({ category: input.category })) {
+    throw new Error('Pengeluaran gaji karyawan hanya dapat dicatat dari dashboard admin.');
+  }
   const validDate = input.scope === 'monthly' ? /^\d{4}-\d{2}$/ : /^\d{4}-\d{2}-\d{2}$/;
   if (!validDate.test(input.date)) throw new Error('Tanggal pengeluaran tidak valid.');
   if (input.pendingPurchase && (!Number.isFinite(input.amount) || input.amount > 999_999_999)) {
@@ -1122,7 +1139,7 @@ function persistNewExpenses(inputs: NewExpense[]): Expense[] {
   }
 
   try {
-    writeJSON(STORAGE_KEYS.EXPENSES, [...expenses, ...getExpenses()]);
+    writeJSON(STORAGE_KEYS.EXPENSES, [...expenses, ...readAllExpenses()]);
   } catch (error) {
     if (updatedShift) writeJSON(STORAGE_KEYS.ACTIVE_SHIFT, previousShift);
     throw error;
@@ -1166,11 +1183,12 @@ export function addExpenseBatch(inputs: NewExpense[], businessId?: string, suppl
 }
 
 export function updateExpense(id: string, input: Pick<Expense, 'scope' | 'date' | 'category' | 'amount' | 'note'>, expected: Expense): Expense {
-  const list = getExpenses(), index = list.findIndex(e => e.id === id);
+  const list = readAllExpenses(), index = list.findIndex(e => e.id === id);
   if (index < 0) throw new Error('Pengeluaran tidak ditemukan. Muat ulang daftar.');
   const previous = list[index];
   if (previous.pendingPurchase) throw new Error('Sinkronkan pembelian produk sebelum mengeditnya.');
-  if (previous.salaryPaymentId) throw new Error('Pengeluaran gaji dikelola dari dashboard admin (Gaji Pegawai).');
+  if (previous.salaryPaymentId || isSalaryExpense(previous)) throw new Error('Pengeluaran gaji dikelola dari dashboard admin (Gaji Pegawai).');
+  if (isSalaryExpense({ category: input.category })) throw new Error('Pengeluaran gaji karyawan hanya dapat dicatat dari dashboard admin.');
   if (JSON.stringify(previous) !== JSON.stringify(expected)) throw new Error('Pengeluaran sudah berubah. Tutup dan buka kembali form edit.');
   if (!Number.isFinite(input.amount) || input.amount <= 0 || input.amount > 999_999_999 || Math.abs(input.amount * 100 - Math.round(input.amount * 100)) > 0.00001) throw new Error('Nominal harus lebih dari 0, maksimal Rp 999.999.999, dan maksimal dua angka desimal.');
   if (!input.category.trim() || input.category.trim().length > 100) throw new Error('Kategori wajib diisi, maksimal 100 karakter.');
@@ -1197,12 +1215,12 @@ export function updateExpense(id: string, input: Pick<Expense, 'scope' | 'date' 
 }
 
 export function deleteExpense(id: string): { ok: boolean; message: string } {
-  const list = getExpenses();
+  const list = readAllExpenses();
   const exp = list.find((e) => e.id === id);
   if (!exp) return { ok: false, message: 'Pengeluaran tidak ditemukan.' };
   if (exp.pendingPurchase) return { ok: false, message: 'Sinkronkan pembelian produk sebelum menghapusnya.' };
   if (exp.purchaseLineId) return { ok: false, message: 'Pengeluaran terkait pembelian/stok tidak dapat dihapus dari sini.' };
-  if (exp.salaryPaymentId) return { ok: false, message: 'Pengeluaran gaji hanya dapat dibatalkan dari dashboard admin (Gaji Pegawai).' };
+  if (exp.salaryPaymentId || isSalaryExpense(exp)) return { ok: false, message: 'Pengeluaran gaji hanya dapat dibatalkan dari dashboard admin (Gaji Pegawai).' };
 
   let message = 'Pengeluaran dihapus.';
   if (exp.fromDrawer && exp.shiftId) {
@@ -1307,7 +1325,7 @@ export function importDataFromJSON(jsonString: string): { ok: boolean; message: 
   }
   if (data.transactions) writeJSON(STORAGE_KEYS.TRANSACTIONS, data.transactions);
   if (data.shiftHistory) writeJSON(STORAGE_KEYS.SHIFT_HISTORY, data.shiftHistory);
-  if (data.expenses) writeJSON(STORAGE_KEYS.EXPENSES, data.expenses);
+  if (data.expenses) writeJSON(STORAGE_KEYS.EXPENSES, data.expenses.filter((e: Expense) => !isSalaryExpense(e)));
   if (data.drafts) writeJSON(STORAGE_KEYS.DRAFTS, data.drafts);
   if (data.shift && data.shift.status === 'open') {
     writeJSON(STORAGE_KEYS.ACTIVE_SHIFT, data.shift);
@@ -1331,7 +1349,7 @@ export function getUnsyncedTransactions(): Transaction[] {
 }
 
 export function getUnsyncedExpenses(): Expense[] {
-  return getExpenses().filter((e) => !e.isSynced);
+  return readAllExpenses().filter((e) => !e.isSynced);
 }
 
 /**
@@ -1385,9 +1403,11 @@ export function markExpensesAsSynced(sent: Expense[], sentDeletedIds: string[] =
   const now = new Date().toISOString();
   writeJSON(
     STORAGE_KEYS.EXPENSES,
-    getExpenses().map((e) =>
-      sentPrints.has(e.id) && sentPrints.get(e.id) === print(e) ? { ...e, editBase: undefined, isSynced: true, syncedAt: now } : e
-    )
+    readAllExpenses()
+      .map((e) =>
+        sentPrints.has(e.id) && sentPrints.get(e.id) === print(e) ? { ...e, editBase: undefined, isSynced: true, syncedAt: now } : e
+      )
+      .filter((e) => !isPurgeableSalaryExpense(e))
   );
   if (sentDeletedIds.length > 0) {
     const done = new Set(sentDeletedIds);
@@ -1464,7 +1484,7 @@ function applyProductExpenseResults(sent: Expense[], results: ProductExpenseResu
   const deleted: string[] = [];
   let saved = 0;
   const syncedAt = new Date().toISOString();
-  const entries = getExpenses().map(expense => {
+  const entries = readAllExpenses().map(expense => {
     if (!expense.pendingPurchase || payload.get(expense.id) !== JSON.stringify(expense)) return expense;
     const result = byId.get(expense.id);
     if (result?.deleted) {
@@ -1673,11 +1693,13 @@ async function pushToCloud(syncUrl: string, apiKey: string): Promise<SyncResult 
             const latest = new Map(conflict.expenseConflicts.map(e => [e.id, e]));
             const shift = getActiveShift();
             let drawerDelta = 0;
-            writeJSON(STORAGE_KEYS.EXPENSES, getExpenses().map(e => {
+            writeJSON(STORAGE_KEYS.EXPENSES, readAllExpenses().flatMap(e => {
               const remote = latest.get(e.id);
-              if (!remote || sent.get(e.id) !== JSON.stringify(e)) return e;
-              if (shift && e.fromDrawer && e.shiftId === shift.id) drawerDelta += (remote.fromDrawer && remote.shiftId === shift.id ? remote.amount : 0) - e.amount;
-              return { ...remote, isSynced: true, syncedAt: new Date().toISOString() };
+              if (!remote || sent.get(e.id) !== JSON.stringify(e)) return [e];
+              if (shift && e.fromDrawer && e.shiftId === shift.id) {
+                drawerDelta += (!isSalaryExpense(remote) && remote.fromDrawer && remote.shiftId === shift.id ? remote.amount : 0) - e.amount;
+              }
+              return isSalaryExpense(remote) ? [] : [{ ...remote, isSynced: true, syncedAt: new Date().toISOString() }];
             }));
             if (shift && drawerDelta) {
               shift.expensesCash = Math.max(0, (shift.expensesCash ?? 0) + drawerDelta);
@@ -2013,15 +2035,21 @@ export function applyPulledData(data: PullResponse): number {
     }
   }
 
-  // Pengeluaran
+  // Pengeluaran (pengeluaran gaji karyawan tidak disimpan atau ditampilkan di aplikasi kasir)
   const deleted = new Set(data.deletedExpenseIds ?? []);
-  const remoteExp = (data.expenses ?? []).filter((e) => e && typeof e.id === 'string' && !deleted.has(e.id));
-  if (remoteExp.length || deleted.size) {
-    const local = getExpenses();
+  const incomingExpenses = (data.expenses ?? []).filter((e) => e && typeof e.id === 'string');
+  for (const e of incomingExpenses) {
+    if (isSalaryExpense(e)) deleted.add(e.id);
+  }
+  const remoteExp = incomingExpenses.filter((e) => !deleted.has(e.id));
+  const localExp = readAllExpenses();
+  const hasPurgeableSalary = localExp.some((e) => isPurgeableSalaryExpense(e));
+  if (remoteExp.length || deleted.size || hasPurgeableSalary) {
+    const local = localExp;
     let list = local;
     let expChanged = 0;
-    if (deleted.size) {
-      list = local.filter((e) => !deleted.has(e.id));
+    if (deleted.size || hasPurgeableSalary) {
+      list = local.filter((e) => !deleted.has(e.id) && !isPurgeableSalaryExpense(e));
       expChanged += local.length - list.length;
       const shift = getActiveShift();
       const removedCash = shift ? local.filter(e => deleted.has(e.id) && e.fromDrawer && e.shiftId === shift.id).reduce((total, e) => total + e.amount, 0) : 0;

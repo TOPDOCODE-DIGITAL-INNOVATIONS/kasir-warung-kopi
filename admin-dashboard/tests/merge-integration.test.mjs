@@ -27,7 +27,8 @@ function database({ missingHistory = false, missingSaleStock = false } = {}) {
       const q = {
         select(columns) { log.columns = columns; return this }, order() { return this }, abortSignal() { return this },
         eq(k, v) { log.filters.push([k, v, 'eq']); return this },
-        is(k, v) { return this.eq(k, v) },
+        is(k, v) { log.filters.push([k, v, 'is']); return this },
+        not(k, op, v) { log.filters.push([k, { op, v }, 'not']); return this },
         in(k, v) { log.filters.push([k, v, 'in']); return this },
         ilike(k, v) { log.filters.push([k, v, 'ilike']); return this },
         gte(k, v) { log.filters.push([k, v, 'gte']); return this },
@@ -59,6 +60,8 @@ function database({ missingHistory = false, missingSaleStock = false } = {}) {
         }
         const matching = row => log.filters.every(([key, v, op]) => {
           const value = key.split('.').reduce((part, key) => part?.[key], row)
+          if (op === 'is') return v === null ? value == null : value === v
+          if (op === 'not') return v.op === 'is' && v.v === null ? value != null : value !== v.v
           if (op === 'ilike') return String(value ?? '').toLocaleLowerCase().includes(v.slice(1, -1).replace(/\\([\\%_])/g, '$1').toLocaleLowerCase())
           return op === 'eq' ? value === v : op === 'in' ? v.includes(value) : op === 'gte' ? value >= v : op === 'lte' ? value <= v : value < v
         })
@@ -691,4 +694,23 @@ test('every sync request is recorded for monitoring without changing the respons
   await sync.GET(new Request('http://local.test/api/sync?expenseSearch=kopi', { headers: { 'x-api-key': 'test-token' } }))
   await flush()
   assert.ok(!fixture.queries.some(q => q.table === 'rpc:record_sync_event'), 'catalog search is not a sync')
+})
+
+test('sync pull excludes payroll and manual Gaji Karyawan expenses (and their notes) from POS', async () => {
+  const fixture = database()
+  const nowIso = new Date().toISOString()
+  const month = nowIso.slice(0, 7)
+  const day = nowIso.slice(0, 10)
+  fixture.tables.expenses.push(
+    { business_id: 'a', id: 'EXP-NORMAL-1', scope: 'daily', date: day, category: 'Es Batu', amount: 15000, note: 'Es kristal', from_drawer: false, synced_at: nowIso, created_at: nowIso },
+    { business_id: 'a', id: 'EXP-SALARY-pay1', scope: 'monthly', date: month, category: 'Gaji Karyawan', amount: 2500000, note: 'Gaji Budi', from_drawer: false, salary_payment_id: 'pay1', synced_at: nowIso, created_at: nowIso },
+    { business_id: 'a', id: 'EXP-MANUAL-GAJI', scope: 'monthly', date: month, category: 'Gaji Karyawan', amount: 1500000, note: 'Gaji part-time', from_drawer: false, synced_at: nowIso, created_at: nowIso }
+  )
+  const sync = request(fixture)('app/api/sync/route.ts')
+  const res = await sync.GET(new Request('http://local.test/api/sync?expenseCatalog=1', { headers: { 'x-api-key': 'test-token' } }))
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.deepEqual(body.expenses.map(e => e.id), ['EXP-NORMAL-1'])
+  assert.ok(body.deletedExpenseIds.includes('EXP-MANUAL-GAJI'))
+  assert.deepEqual(body.expenseCatalog.notes, ['Es kristal'])
 })
