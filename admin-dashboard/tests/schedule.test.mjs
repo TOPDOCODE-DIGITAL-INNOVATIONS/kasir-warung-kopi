@@ -115,3 +115,23 @@ test('initials and dayParts helpers', () => {
   assert.equal(d.dayParts('2026-12-26').weekend, true) // Saturday
   assert.equal(d.dayParts('2026-12-28').weekend, false) // Monday
 })
+
+test('switchModeAnchor keeps viewed period and copyPreviousWeekToDraft shifts +7 days safely', () => {
+  const nextMonth = d.resolveRange('month', '2027-01', '2026-12-26')
+  assert.equal(d.switchModeAnchor(nextMonth, 'week'), '2027-01-01')
+  const nextWeek = d.resolveRange('week', '2027-01-04', '2026-12-26')
+  assert.equal(d.switchModeAnchor(nextWeek, 'month'), '2027-01')
+
+  const prevWeek = [
+    asg('p1', '2026-12-21', 's1', 'a'),
+    asg('p2', '2026-12-22', 's1', 'inactive'),
+    asg('p3', '2026-12-23', 'deleted-shift', 'a'),
+  ]
+  const current = [asg('c1', '2026-12-28', 's1', 'b')]
+  const { next, added } = d.copyPreviousWeekToDraft(current, current, prevWeek, new Set(['a', 'b']), new Set(['s1']))
+  assert.equal(added, 1)
+  assert.equal(next.length, 2)
+  assert.equal(next.some(x => x.work_date === '2026-12-28' && x.shift_id === 's1' && x.employee_id === 'a'), true)
+  // Memanggil ulang tidak menggandakan
+  assert.equal(d.copyPreviousWeekToDraft(next, current, prevWeek, new Set(['a', 'b']), new Set(['s1'])).added, 0)
+})

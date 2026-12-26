@@ -64,6 +64,12 @@ export function nextAnchor(r: Range): string {
   return r.mode === 'month' ? shiftPeriod(r.anchor, 1) : addDays(r.anchor, 7)
 }
 
+/** Pertahankan bulan/tanggal yang sedang dilihat saat berpindah antara tampilan Minggu dan Bulan. */
+export function switchModeAnchor(r: Range, targetMode: ViewMode): string {
+  if (targetMode === r.mode) return r.anchor
+  return targetMode === 'month' ? r.from.slice(0, 7) : `${r.anchor}-01`
+}
+
 const dayFmt = new Intl.DateTimeFormat('id-ID', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 const weekdayFmt = new Intl.DateTimeFormat('id-ID', { weekday: 'short', timeZone: 'UTC' })
 const shortDateFmt = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' })
@@ -170,6 +176,27 @@ export function toggleDraftEmployee(
 
 export function removeDraftAssignment(current: Assignment[], assignmentId: string): Assignment[] {
   return current.filter(a => a.id !== assignmentId)
+}
+
+/** Salin pola jadwal minggu sebelumnya (+7 hari) ke draft minggu saat ini (hanya pegawai & shift aktif, tanpa duplikat). */
+export function copyPreviousWeekToDraft(
+  current: Assignment[],
+  initial: Assignment[],
+  prevWeekAssignments: Assignment[],
+  activeEmployeeIds: Set<string>,
+  activeShiftIds: Set<string>
+): { next: Assignment[]; added: number } {
+  let next = current
+  let added = 0
+  for (const a of prevWeekAssignments) {
+    if (!activeEmployeeIds.has(a.employee_id) || !activeShiftIds.has(a.shift_id)) continue
+    const targetDate = addDays(a.work_date, 7)
+    const exists = next.some(x => x.work_date === targetDate && x.shift_id === a.shift_id && x.employee_id === a.employee_id)
+    if (exists) continue
+    next = toggleDraftEmployee(next, initial, targetDate, a.shift_id, a.employee_id)
+    added++
+  }
+  return { next, added }
 }
 
 /** Ganti pegawai pada satu penugasan di draft lokal (menjaga original_employee_id sama seperti RPC admin_replace_schedule). */

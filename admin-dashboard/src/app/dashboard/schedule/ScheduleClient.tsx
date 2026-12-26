@@ -6,6 +6,9 @@ import {
   CalendarCheck2,
   CalendarDays,
   Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
   Pencil,
   Plus,
   Repeat2,
@@ -19,7 +22,9 @@ import {
   X,
 } from 'lucide-react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import AdminModal from '@/components/AdminModal'
+import { useDataTransition } from '@/components/DataLoadingContext'
 import LoadingSpinner from '@/components/LoadingSpinner'
 import { Badge, EmptyState, Notice, Panel, StatCard, cx, ui } from '@/components/ui'
 import { usePendingRefresh } from '@/hooks/usePendingRefresh'
@@ -27,20 +32,27 @@ import { deleteShift, saveScheduleBatch, saveShift } from './actions'
 import {
   cellKey,
   computeScheduleDiff,
+  copyPreviousWeekToDraft,
   dayLabel,
   dayParts,
   groupCells,
   initials,
   isDraftId,
+  nextAnchor,
   overlapKeys,
+  prevAnchor,
+  rangeLabel,
   removeDraftAssignment,
   replaceDraftEmployee,
+  switchModeAnchor,
   toggleDraftEmployee,
   validateReason,
   workDayEstimate,
   type Assignment,
+  type Range,
   type ScheduleEmployee,
   type Shift,
+  type ViewMode,
 } from './domain'
 import type { ScheduleActionResult } from './types'
 
@@ -48,17 +60,19 @@ const input = ui.inputBare
 
 type Props = {
   businessId: string
-  days: string[]
+  range: Range
   today: string
   shifts: Shift[]
   employees: ScheduleEmployee[]
   assignments: Assignment[]
+  previousWeekAssignments: Assignment[]
 }
 
 type Dialog =
   | { kind: 'cell'; date: string; shift: Shift }
   | { kind: 'shift'; shift: Shift | null }
   | { kind: 'deleteShift'; shift: Shift }
+  | { kind: 'unsavedNav'; href: string; label: string }
 
 const STAFF_TONES = [
   { pill: 'bg-emerald-50/90 text-emerald-900 ring-emerald-200/80', avatar: 'bg-emerald-600 text-white', bar: 'bg-emerald-500' },
@@ -69,7 +83,21 @@ const STAFF_TONES = [
   { pill: 'bg-teal-50/90 text-teal-900 ring-teal-200/80', avatar: 'bg-teal-600 text-white', bar: 'bg-teal-500' },
 ] as const
 
-export default function ScheduleClient({ businessId, days, today, shifts, employees, assignments }: Props) {
+const scheduleHref = (v: ViewMode, d: string) => `/dashboard/schedule?${new URLSearchParams({ v, d })}`
+
+export default function ScheduleClient({
+  businessId,
+  range,
+  today,
+  shifts,
+  employees,
+  assignments,
+  previousWeekAssignments,
+}: Props) {
+  const days = range.days
+  const router = useRouter()
+  const { pending: navigating, startTransition } = useDataTransition()
+
   const serverSig = useMemo(() => JSON.stringify(assignments), [assignments])
   const [draft, setDraft] = useState<Assignment[]>(assignments)
   const [lastSig, setLastSig] = useState(serverSig)
@@ -98,7 +126,11 @@ export default function ScheduleClient({ businessId, days, today, shifts, employ
   const estimate = useMemo(() => workDayEstimate(draft, employees), [draft, employees])
   const diff = useMemo(() => computeScheduleDiff(assignments, draft), [assignments, draft])
   const hasUnsaved = diff.totalChanges > 0
-  const busy = saving || refreshing
+  const busy = saving || refreshing || navigating
+
+  const isCurrentRange = days.includes(today)
+  const isFutureRange = range.from > today
+  const isPastRange = range.to < today
 
   // Peringatkan saat menutup/muat ulang tab jika masih ada perubahan belum disimpan.
   useEffect(() => {
@@ -150,6 +182,15 @@ export default function ScheduleClient({ businessId, days, today, shifts, employ
     })
   }
 
+  const goTo = (href: string, label: string) => {
+    if (busy) return
+    if (hasUnsaved) {
+      setDialog({ kind: 'unsavedNav', href, label })
+      return
+    }
+    startTransition(() => router.push(href, { scroll: false }))
+  }
+
   const handleToggleEmployee = (date: string, shiftId: string, employeeId: string) => {
     setFlash(null)
     setDraft(prev => toggleDraftEmployee(prev, assignments, date, shiftId, employeeId))
@@ -165,13 +206,25 @@ export default function ScheduleClient({ businessId, days, today, shifts, employ
     setDraft(prev => replaceDraftEmployee(prev, assignmentId, newEmployeeId, reason))
   }
 
+  const handleCopyPreviousWeek = () => {
+    const activeEmpIds = new Set(activeEmployees.map(e => e.id))
+    const activeShiftIds = new Set(activeShifts.map(s => s.id))
+    const { next, added } = copyPreviousWeekToDraft(draft, assignments, previousWeekAssignments, activeEmpIds, activeShiftIds)
+    if (added === 0) {
+      setFlash({ success: true, message: 'Semua pola jadwal dari minggu lalu sudah ada pada minggu ini.' })
+      return
+    }
+    setDraft(next)
+    setFlash({ success: true, message: `${added} penugasan disalin dari minggu lalu ke draft. Sesuaikan bila perlu lalu tekan Simpan Jadwal.` })
+  }
+
   const handleDiscard = () => {
     setDraft(assignments)
     setFlash(null)
   }
 
-  async function handleSaveAll() {
-    if (!hasUnsaved || busy) return
+  async function saveDraftToServer(): Promise<boolean> {
+    if (!hasUnsaved) return true
     setSaving(true)
     setFlash(null)
     const form = new FormData()
@@ -184,15 +237,30 @@ export default function ScheduleClient({ businessId, days, today, shifts, employ
     try {
       const result = await saveScheduleBatch(form)
       setFlash(result)
-      if (result.success) {
-        setBrushEmployeeId(null)
-        refresh()
-      }
+      if (result.success) setBrushEmployeeId(null)
+      return result.success
     } catch {
       setFlash({ success: false, message: 'Perubahan jadwal belum berhasil disimpan. Silakan coba kembali.' })
+      return false
     } finally {
       setSaving(false)
     }
+  }
+
+  async function handleSaveAll() {
+    if (!hasUnsaved || busy) return
+    const ok = await saveDraftToServer()
+    if (ok) refresh()
+  }
+
+  async function handleSaveAndNavigate(href: string) {
+    const ok = await saveDraftToServer()
+    if (!ok) {
+      setDialog(null)
+      return
+    }
+    setDialog(null)
+    startTransition(() => router.push(href, { scroll: false }))
   }
 
   const doneShift = (result: ScheduleActionResult) => {
@@ -207,10 +275,112 @@ export default function ScheduleClient({ businessId, days, today, shifts, employ
   if (diff.removals.length) diffParts.push(`-${diff.removals.length} hapus`)
 
   const brushName = brushEmployeeId ? names.get(brushEmployeeId) : null
-  const isMonth = days.length > 7
+  const isMonth = range.mode === 'month'
+  const prevUnit = isMonth ? 'Bulan lalu' : 'Minggu lalu'
+  const currentUnit = isMonth ? 'Bulan ini' : 'Minggu ini'
+  const nextUnit = isMonth ? 'Bulan depan' : 'Minggu depan'
 
   return (
     <div className={cx('space-y-5', hasUnsaved && 'pb-20')}>
+      {/* Bar Navigasi Periode: Minggu / Bulan, Geser Lalu-Depan, Lompat ke Tanggal/Bulan */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-gray-200/70 bg-white p-3.5 shadow-sm sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-5">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Switch Minggu / Bulan */}
+          <div className="inline-flex rounded-xl border border-gray-200 bg-gray-50/80 p-0.5" role="group" aria-label="Mode tampilan">
+            <button
+              type="button"
+              disabled={busy}
+              aria-pressed={!isMonth}
+              onClick={() => !isMonth || goTo(scheduleHref('week', switchModeAnchor(range, 'week')), 'tampilan Minggu')}
+              className={cx(
+                'rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all',
+                !isMonth ? 'bg-espresso-900 text-white shadow-xs' : 'text-gray-600 hover:bg-white hover:text-gray-900'
+              )}
+            >
+              Minggu
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              aria-pressed={isMonth}
+              onClick={() => isMonth || goTo(scheduleHref('month', switchModeAnchor(range, 'month')), 'tampilan Bulan')}
+              className={cx(
+                'rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all',
+                isMonth ? 'bg-espresso-900 text-white shadow-xs' : 'text-gray-600 hover:bg-white hover:text-gray-900'
+              )}
+            >
+              Bulan
+            </button>
+          </div>
+
+          {/* Label periode + badge status */}
+          <div className="flex items-center gap-2 pl-1">
+            <span className="text-sm font-semibold text-gray-900">{rangeLabel(range)}</span>
+            {isCurrentRange && <Badge tone="gold">{currentUnit}</Badge>}
+            {isFutureRange && <Badge tone="sky">Mendatang</Badge>}
+            {isPastRange && <Badge tone="gray">Lampau</Badge>}
+          </div>
+        </div>
+
+        {/* Kontrol Geser & Lompat Periode */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => goTo(scheduleHref(range.mode, prevAnchor(range)), prevUnit)}
+            className={ui.btnSecondary + ' px-3 py-2 text-xs'}
+          >
+            <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{prevUnit}</span>
+          </button>
+
+          {!isCurrentRange && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => goTo(scheduleHref(range.mode, isMonth ? today.slice(0, 7) : today), currentUnit)}
+              className={ui.btnGhost + ' border border-gray-200 px-3 py-2 text-xs'}
+            >
+              {currentUnit}
+            </button>
+          )}
+
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => goTo(scheduleHref(range.mode, nextAnchor(range)), nextUnit)}
+            className={ui.btnDark + ' px-3 py-2 text-xs'}
+          >
+            <span>{nextUnit}</span>
+            <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+
+          {/* Lompat langsung ke minggu/bulan tertentu */}
+          <label className="relative inline-flex items-center">
+            <span className="sr-only">{isMonth ? 'Pilih bulan' : 'Pilih tanggal minggu'}</span>
+            {isMonth ? (
+              <input
+                type="month"
+                disabled={busy}
+                value={range.anchor}
+                onChange={e => e.target.value && goTo(scheduleHref('month', e.target.value), `bulan ${e.target.value}`)}
+                className="rounded-xl border border-gray-200 bg-gray-50/70 px-2.5 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 focus:border-blue-400 focus:bg-white focus:outline-none disabled:opacity-50"
+                title="Lompat ke bulan tertentu"
+              />
+            ) : (
+              <input
+                type="date"
+                disabled={busy}
+                value={range.from}
+                onChange={e => e.target.value && goTo(scheduleHref('week', e.target.value), `minggu ${e.target.value}`)}
+                className="rounded-xl border border-gray-200 bg-gray-50/70 px-2.5 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 focus:border-blue-400 focus:bg-white focus:outline-none disabled:opacity-50"
+                title="Lompat ke tanggal / minggu tertentu"
+              />
+            )}
+          </label>
+        </div>
+      </div>
+
       {flash && <Notice tone={flash.success ? 'success' : 'error'} role="status">{flash.message}</Notice>}
 
       {/* Ringkasan KPI Real-time */}
@@ -264,6 +434,17 @@ export default function ScheduleClient({ businessId, days, today, shifts, employ
         description="Pilih pegawai di bar Isi Cepat untuk klik-langsung ke sel, atau klik sel mana saja untuk kelola detail. Tekan Simpan Jadwal setelah selesai."
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {!isMonth && previousWeekAssignments.length > 0 && activeShifts.length > 0 && activeEmployees.length > 0 && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleCopyPreviousWeek}
+                className={ui.btnSecondary + ' px-3 py-2 text-xs'}
+                title="Salin jadwal minggu sebelumnya ke draft minggu ini"
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Salin minggu lalu
+              </button>
+            )}
             {hasUnsaved && (
               <>
                 <button type="button" disabled={busy} onClick={handleDiscard} className={ui.btnSecondary + ' px-3 py-2 text-xs'}>
@@ -685,6 +866,47 @@ export default function ScheduleClient({ businessId, days, today, shifts, employ
       )}
       {dialog?.kind === 'deleteShift' && (
         <DeleteShiftModal businessId={businessId} shift={dialog.shift} onClose={() => setDialog(null)} onDone={doneShift} />
+      )}
+      {dialog?.kind === 'unsavedNav' && (
+        <AdminModal
+          title="Ada Perubahan Belum Disimpan"
+          description={`Anda memiliki ${diff.totalChanges} perubahan jadwal (${diffParts.join(', ')}) sebelum berpindah ke ${dialog.label}.`}
+          pending={saving}
+          onClose={() => setDialog(null)}
+        >
+          <div className="space-y-4 p-5">
+            <p className="text-sm text-gray-700">
+              Simpan perubahan jadwal ini terlebih dahulu agar tidak hilang saat berpindah periode?
+            </p>
+            <div className="flex flex-wrap justify-end gap-2 border-t border-gray-100 pt-4">
+              <button type="button" disabled={saving} onClick={() => setDialog(null)} className={ui.btnGhost}>
+                Tetap di sini
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => {
+                  const target = dialog.href
+                  setDialog(null)
+                  setDraft(assignments)
+                  startTransition(() => router.push(target, { scroll: false }))
+                }}
+                className={ui.btnDangerSoft}
+              >
+                Buang &amp; Lanjut
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => handleSaveAndNavigate(dialog.href)}
+                className={ui.btnPrimary}
+              >
+                {saving ? <LoadingSpinner /> : <Save className="h-4 w-4" aria-hidden="true" />}
+                {saving ? 'Menyimpan...' : 'Simpan & Lanjut'}
+              </button>
+            </div>
+          </div>
+        </AdminModal>
       )}
     </div>
   )
