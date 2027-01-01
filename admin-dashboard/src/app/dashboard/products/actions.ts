@@ -28,12 +28,18 @@ async function rows(query: (from: number, to: number) => PromiseLike<{ data: unk
   }
 }
 async function session() {
-  const { supabase: db, user } = await requireBusinessContext()
-  return { db, owner: user.id }
+  const { supabase: db, user, ownerId, isSupervisor } = await requireBusinessContext()
+  return { db, owner: ownerId ?? user.id, isSupervisor: !!isSupervisor }
 }
-async function branch(db: DB, owner: string, id: string) {
+async function branch(db: DB, owner: string, id: string, isSupervisor = false) {
   if (!uuid(id)) throw new Error('Cabang tidak valid.')
   await requireBusinessContext(id)
+  if (isSupervisor) {
+    const { data, error } = await db.rpc('accessible_businesses')
+    const found = !error && Array.isArray(data) ? (data as Row[]).find(b => b.id === id) : null
+    if (!found) throw new Error('Cabang tidak ditemukan atau tidak dapat diakses.')
+    return found
+  }
   const { data, error } = await db.from('businesses').select('id,name,pos_config,pos_config_updated_at').eq('id', id).eq('owner_id', owner).maybeSingle()
   if (error || !data) throw new Error('Cabang tidak ditemukan atau tidak dapat diakses.')
   return data as Row
@@ -81,24 +87,36 @@ function noPending(p: Row, operation?: string) {
 
 /** Bounded page queries, never a query per product/transaction item. */
 export async function getProductsPage(requestedBusinessId: string | null): Promise<ProductPageData> {
-  const { supabase: db, user, businessId } = await getBusinessContext()
+  const { supabase: db, user, businessId, ownerId, isSupervisor } = await getBusinessContext()
   if (requestedBusinessId && requestedBusinessId !== businessId) throw new Error('Cabang tidak sesuai dengan cabang aktif.')
-  const owner = user.id
+  const owner = ownerId ?? user.id
   if (!businessId) {
     const units = await rows((a, z) => db.from('units').select('id,name,code').order('id').range(a, z))
     return { businesses: [], units: units.map(u => ({ id: String(u.id), code: String(u.code), name: String(u.name) })), products: [], suppliers: [], itemUnits: [], invalidBusiness: false }
   }
   const branchIds = [businessId]
+  const loadBranch = async (): Promise<Row[]> => {
+    if (isSupervisor) {
+      const { data, error } = await db.rpc('accessible_businesses')
+      if (error || !Array.isArray(data)) throw new Error('Gagal memuat data cabang.')
+      return (data as Row[]).filter(b => b.id === businessId).map(b => ({
+        id: b.id,
+        name: b.name,
+        categories: isRow(b.pos_config) ? b.pos_config.categories : [],
+      }))
+    }
+    return rows((a, z) => db.from('businesses').select('id,name,categories:pos_config->categories').eq('owner_id', owner).eq('id', businessId).order('id').range(a, z))
+  }
   const [businesses, units, products, transactions, purchaseLines, suppliers, itemUnits, recipes, nominalExpenses] = await Promise.all([
-    rows((a, z) => db.from('businesses').select('id,name,categories:pos_config->categories').eq('owner_id', owner).eq('id', businessId).order('id').range(a, z)),
+    loadBranch(),
     rows((a, z) => db.from('units').select('id,name,code').order('id').range(a, z)),
     rows((a, z) => db.from('products').select(productColumns).eq('owner_id', owner).eq('is_active', true).in('business_id', branchIds).order('business_id').order('id').range(a, z)),
-    rows((a, z) => db.from('transactions').select('business_id,id,items').eq('status', 'completed').in('business_id', branchIds).order('business_id').order('id').range(a, z)),
-    rows((a, z) => db.from('purchase_lines').select('id,product_id,quantity_base,line_total,purchases!inner(status)').eq('owner_id', owner).eq('purchases.status', 'posted').in('business_id', branchIds).order('id').range(a, z)),
+    isSupervisor ? Promise.resolve<Row[]>([]) : rows((a, z) => db.from('transactions').select('business_id,id,items').eq('status', 'completed').in('business_id', branchIds).order('business_id').order('id').range(a, z)),
+    isSupervisor ? Promise.resolve<Row[]>([]) : rows((a, z) => db.from('purchase_lines').select('id,product_id,quantity_base,line_total,purchases!inner(status)').eq('owner_id', owner).eq('purchases.status', 'posted').in('business_id', branchIds).order('id').range(a, z)),
     rows((a, z) => db.from('suppliers').select('id,name').eq('owner_id', owner).eq('is_active', true).order('id').range(a, z)),
     rows((a, z) => db.from('item_units').select('id,product_id,label,factor_to_base,products!inner(business_id)').eq('owner_id', owner).eq('is_active', true).in('products.business_id', branchIds).order('id').range(a, z)),
     rows((a, z) => db.from('recipes').select('id,product_id').eq('owner_id', owner).eq('status', 'active').in('business_id', branchIds).order('id').range(a, z)),
-    rows((a, z) => db.from('expenses').select('id,product_id,amount').in('business_id', branchIds).not('product_id', 'is', null).is('purchase_line_id', null).order('business_id').order('id').range(a, z)),
+    isSupervisor ? Promise.resolve<Row[]>([]) : rows((a, z) => db.from('expenses').select('id,product_id,amount').in('business_id', branchIds).not('product_id', 'is', null).is('purchase_line_id', null).order('business_id').order('id').range(a, z)),
   ])
   const branches = businesses.map(b => ({ id: String(b.id), name: String(b.name), categories: Array.isArray(b.categories) ? b.categories.filter(isRow).map(c => ({ id: String(c.id), name: String(c.name) })) : [] }))
   const result: ProductPageData = { businesses: branches, units: units.map(u => ({ id: String(u.id), code: String(u.code), name: String(u.name) })), products: [], suppliers: [], itemUnits: [], invalidBusiness: !branches.some(b => b.id === businessId) }
@@ -131,10 +149,10 @@ export async function getProductsPage(requestedBusinessId: string | null): Promi
 }
 
 /** Merge only this product into the latest config; keep cashiers/settings/options. */
-async function publish(db: DB, owner: string, id: string): Promise<boolean> {
+async function publish(db: DB, owner: string, id: string, isSupervisor = false): Promise<boolean> {
   for (let attempt = 0; attempt < 4; attempt++) {
     const p = await product(db, owner, id)
-    const b = await branch(db, owner, String(p.business_id))
+    const b = await branch(db, owner, String(p.business_id), isSupervisor)
     if (!isRow(b.pos_config)) return !p.can_sell // A buy-only ingredient needs no POS setup.
     const config = b.pos_config
     if (!Array.isArray(config.products) || !Array.isArray(config.cashiers) || !config.cashiers.length) return !p.can_sell
@@ -143,18 +161,29 @@ async function publish(db: DB, owner: string, id: string): Promise<boolean> {
     if (p.can_sell && p.is_active) list.push(productForPos(p, current))
     const old = b.pos_config_updated_at as string | null
     const now = new Date(Math.max(Date.now(), old ? Date.parse(old) + 1 : 0)).toISOString()
-    let q = db.from('businesses').update({ pos_config: { ...config, products: list }, pos_config_updated_at: now }).eq('id', b.id).eq('owner_id', owner)
-    q = old ? q.eq('pos_config_updated_at', old) : q.is('pos_config_updated_at', null)
-    const { data, error } = await q.select('id')
-    if (error) return false
-    if (data?.length) return true
+    if (isSupervisor) {
+      const { data: ok, error } = await db.rpc('update_branch_pos_config', {
+        p_business: String(b.id),
+        p_expected_version: old,
+        p_config: { ...config, products: list },
+        p_updated_at: now,
+      })
+      if (error) return false
+      if (ok) return true
+    } else {
+      let q = db.from('businesses').update({ pos_config: { ...config, products: list }, pos_config_updated_at: now }).eq('id', b.id).eq('owner_id', owner)
+      q = old ? q.eq('pos_config_updated_at', old) : q.is('pos_config_updated_at', null)
+      const { data, error } = await q.select('id')
+      if (error) return false
+      if (data?.length) return true
+    }
   }
   return false
 }
-async function saved(db: DB, owner: string, id: string, message: string): Promise<ActionResult> {
+async function saved(db: DB, owner: string, id: string, message: string, isSupervisor = false): Promise<ActionResult> {
   invalidate()
   let synced = false
-  try { synced = await publish(db, owner, id) } catch { /* Product is saved; config can be retried separately. */ }
+  try { synced = await publish(db, owner, id, isSupervisor) } catch { /* Product is saved; config can be retried separately. */ }
   return { success: true, refresh: true, message: synced ? `${message} Diterapkan di kasir setelah sinkronisasi.` : `${message} Konfigurasi kasir belum diperbarui; hubungkan kasir atau kirim ulang melalui Riwayat.` }
 }
 
@@ -230,17 +259,18 @@ export async function saveProduct(form: FormData): Promise<ActionResult> {
   let requestedPurchase = false
   try {
     await assertWritable()
-    const { db, owner } = await session()
+    const { db, owner, isSupervisor } = await session()
     const id = text(form, 'inventory_id', 40), operation = text(form, 'operation_id', 40)
     if (!uuid(operation)) throw new Error('Identitas perubahan tidak valid. Buka ulang dialog.')
     const name = text(form, 'name', 150), businessId = text(form, 'business_id', 40)
     if (!name) throw new Error('Nama produk wajib diisi.')
-    const b = await branch(db, owner, businessId)
+    const b = await branch(db, owner, businessId, isSupervisor)
     const canBuy = checked(form, 'can_buy'), canSell = checked(form, 'can_sell')
     if (!canBuy && !canSell) throw new Error('Aktifkan minimal Dibeli atau Dijual.')
     const track = checked(form, 'track_stock')
     const purchase = initialPurchase(form)
     requestedPurchase = !!purchase
+    if (purchase && isSupervisor) throw new Error('Pencatatan pembelian & pengeluaran pertama hanya tersedia untuk Owner.')
     if (purchase && (!canBuy || id)) throw new Error('Pembelian pertama hanya tersedia untuk produk baru yang Dibeli.')
     if (purchase && track && number(amount(form.get('initial_quantity') || '0', 'Stok awal')) !== 0) throw new Error('Stok awal berasal dari pembelian pertama. Kosongkan stok awal tambahan agar tidak dihitung dua kali.')
     if (purchase?.supplier) {
@@ -277,7 +307,7 @@ export async function saveProduct(form: FormData): Promise<ActionResult> {
       const existingEvent = events(p.raw).find(e => e.id === operation)
       if (existingEvent) {
         if (existingEvent.fingerprint && existingEvent.fingerprint !== fingerprint) throw new Error('Permintaan ini sudah tersimpan dengan data berbeda. Tutup dan buka ulang form.')
-        return saved(db, owner, id, 'Perubahan sudah tersimpan.')
+        return saved(db, owner, id, 'Perubahan sudah tersimpan.', isSupervisor)
       }
       requireVersion(p, form)
       // Owner-entered or re-confirmed HPP becomes verified; an untouched HPP keeps its state.
@@ -318,7 +348,7 @@ export async function saveProduct(form: FormData): Promise<ActionResult> {
       if (purchase) return await finishInitialPurchase(db, owner, p, operation)
     }
     committed = true
-    return await saved(db, owner, String(p.inventory_id), id ? 'Produk berhasil diperbarui.' : 'Produk baru berhasil ditambahkan.')
+    return await saved(db, owner, String(p.inventory_id), id ? 'Produk berhasil diperbarui.' : 'Produk baru berhasil ditambahkan.', isSupervisor)
   } catch (error) {
     if (committed) invalidate()
     const result = fail(error, committed)
@@ -343,7 +373,8 @@ export async function recordStockCount(form: FormData): Promise<ActionResult> {
 export async function completeProductPurchase(form: FormData): Promise<ActionResult> {
   try {
     await assertWritable()
-    const { db, owner } = await session()
+    const { db, owner, isSupervisor } = await session()
+    if (isSupervisor) throw new Error('Penyelesaian pembelian hanya tersedia untuk Owner.')
     const id = text(form, 'inventory_id', 40), operation = text(form, 'operation_id', 40)
     const p = await product(db, owner, id)
     if (isRow(metadata(p.raw).initialPurchase)) return await finishInitialPurchase(db, owner, p, operation)
@@ -353,20 +384,20 @@ export async function completeProductPurchase(form: FormData): Promise<ActionRes
 export async function deleteProduct(form: FormData): Promise<ActionResult> {
   try {
     await assertWritable()
-    const { db, owner } = await session(), id = text(form, 'inventory_id', 40)
+    const { db, owner, isSupervisor } = await session(), id = text(form, 'inventory_id', 40)
     const p = await product(db, owner, id)
-    if (!p.is_active) return saved(db, owner, id, 'Produk sudah dihapus dari daftar aktif.')
+    if (!p.is_active) return saved(db, owner, id, 'Produk sudah dihapus dari daftar aktif.', isSupervisor)
     noPending(p); requireVersion(p, form)
     const event: StockEvent = { id: crypto.randomUUID(), kind: 'archive', at: new Date().toISOString(), quantity: 0, before: number(p.stock), after: number(p.stock), reason: 'Produk dihapus dari daftar aktif', status: 'complete' }
     await update(db, owner, p, { is_active: false, is_available: false, can_sell: false, pos_sync_enabled: false, raw: withEvent(p.raw, event) })
-    return await saved(db, owner, id, 'Produk dihapus dari daftar aktif. Histori tetap disimpan.')
+    return await saved(db, owner, id, 'Produk dihapus dari daftar aktif. Histori tetap disimpan.', isSupervisor)
   } catch (error) { return fail(error) }
 }
 export async function syncProductToPos(form: FormData): Promise<ActionResult> {
   try {
     await assertWritable()
-    const { db, owner } = await session()
-    const ok = await publish(db, owner, text(form, 'inventory_id', 40))
+    const { db, owner, isSupervisor } = await session()
+    const ok = await publish(db, owner, text(form, 'inventory_id', 40), isSupervisor)
     invalidate()
     return { success: ok, message: ok ? 'Perubahan siap diterima kasir saat sinkronisasi.' : 'Konfigurasi kasir belum siap atau sedang berubah. Hubungkan kasir dan coba kembali.' }
   } catch (error) { return fail(error) }
@@ -386,10 +417,11 @@ async function historyRows(query: (from: number, to: number) => PromiseLike<{ da
 
 async function loadProductHistory(id: string, request: HistoryRequest): Promise<HistoryData> {
   const { tab, start, end } = validateHistoryRequest(request)
-  const { db, owner } = await session()
+  const { db, owner, isSupervisor } = await session()
   const p = await product(db, owner, id, tab === 'events' ? 'inventory_id,business_id,raw' : 'inventory_id,business_id')
   const { from, until } = historyBounds(start, end)
   const result: HistoryData = { events: [], purchases: [], adjustments: [] }
+  if (tab === 'purchases' && isSupervisor) return result
   if (tab === 'events') {
     result.events = events(p.raw).filter(e => Date.parse(e.at) >= Date.parse(from) && Date.parse(e.at) < Date.parse(until))
       .sort((a,b) => Date.parse(b.at) - Date.parse(a.at) || a.id.localeCompare(b.id))

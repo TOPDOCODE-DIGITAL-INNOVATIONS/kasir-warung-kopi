@@ -98,7 +98,7 @@ function SupplierForm({ supplier, statusOnly, onClose, onSaved }: {
   )
 }
 
-export default function SuppliersClient({ suppliers }: { suppliers: Supplier[] }) {
+export default function SuppliersClient({ suppliers, isSupervisor = false }: { suppliers: Supplier[]; isSupervisor?: boolean }) {
   const { refreshing, refresh } = usePendingRefresh()
   const [modal, setModal] = useState<Modal | null>(null)
   const [message, setMessage] = useState('')
@@ -120,7 +120,7 @@ export default function SuppliersClient({ suppliers }: { suppliers: Supplier[] }
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-5 py-4 sm:px-6">
           <div>
             <h2 className="text-[15px] font-semibold text-gray-900">Daftar Supplier <span className="ml-1 text-sm font-normal text-gray-400">{suppliers.length} supplier</span></h2>
-            <p className="mt-0.5 text-xs text-gray-500">{suppliers.filter(x => x.is_active).length} aktif · klik nama untuk melihat riwayat pembelian</p>
+            <p className="mt-0.5 text-xs text-gray-500">{suppliers.filter(x => x.is_active).length} aktif{!isSupervisor && ' · klik nama untuk melihat riwayat pembelian'}</p>
           </div>
           <button type="button" onClick={() => setModal({ type: 'create' })} disabled={refreshing} className={`${primary} inline-flex items-center gap-2`}>
             <Plus aria-hidden="true" className="h-4 w-4" /> Tambah Supplier
@@ -142,9 +142,13 @@ export default function SuppliersClient({ suppliers }: { suppliers: Supplier[] }
                         <div className="flex items-center gap-3">
                           <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gray-100 text-gray-500"><Truck className="h-4 w-4" /></span>
                           <div className="min-w-0">
-                            <button type="button" onClick={() => setModal({ type: 'details', supplier })} title="Lihat detail & riwayat pembelian" className="text-left font-semibold text-gray-900 hover:text-blue-700">
-                              {supplier.name}
-                            </button>
+                            {isSupervisor ? (
+                              <p className="font-semibold text-gray-900">{supplier.name}</p>
+                            ) : (
+                              <button type="button" onClick={() => setModal({ type: 'details', supplier })} title="Lihat detail & riwayat pembelian" className="text-left font-semibold text-gray-900 hover:text-blue-700">
+                                {supplier.name}
+                              </button>
+                            )}
                             {supplier.code && <p className="mt-0.5 font-mono text-xs text-gray-500">{supplier.code}</p>}
                           </div>
                         </div>
@@ -177,7 +181,7 @@ export default function SuppliersClient({ suppliers }: { suppliers: Supplier[] }
           ) : <EmptyState icon={Truck} title="Belum ada supplier" description="Tambahkan supplier agar bisa dipilih saat mencatat pembelian." />}
         </DataPanel>
       </div>
-      {modal?.type === 'details' && <SupplierDetails supplier={modal.supplier} onClose={close} />}
+      {!isSupervisor && modal?.type === 'details' && <SupplierDetails supplier={modal.supplier} onClose={close} />}
       {modal && modal.type !== 'details' && (
         <SupplierForm supplier={'supplier' in modal ? modal.supplier : undefined} statusOnly={modal.type === 'status'} onClose={close} onSaved={saved} />
       )}

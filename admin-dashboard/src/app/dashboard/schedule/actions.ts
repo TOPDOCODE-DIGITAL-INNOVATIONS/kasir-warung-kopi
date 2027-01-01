@@ -60,8 +60,11 @@ export async function assignSchedule(form: FormData): Promise<ScheduleActionResu
     const business = field(form, 'business_id'), date = field(form, 'work_date')
     const shift = uuid(field(form, 'shift_id'), 'Shift tidak valid.'), employee = uuid(field(form, 'employee_id'), 'Pilih pegawai terlebih dahulu.')
     if (!validDate(date)) throw new Error('Tanggal tidak valid.')
-    const { supabase } = await requireBusinessContext(business)
-    const { data: emp } = await supabase.from('employees').select('name,is_active').eq('id', employee).eq('business_id', business).maybeSingle()
+    const { supabase, isSupervisor } = await requireBusinessContext(business)
+    const { data: emps } = isSupervisor
+      ? await supabase.rpc('schedule_branch_employees', { p_business: business })
+      : await supabase.from('employees').select('id,name,is_active').eq('id', employee).eq('business_id', business)
+    const emp = ((emps ?? []) as { id: string; name: string; is_active: boolean }[]).find(e => e.id === employee)
     if (!emp) throw new Error('Pegawai tidak ditemukan di cabang aktif.')
     if (!emp.is_active) throw new Error(`${emp.name} sudah nonaktif.`)
     const { error } = await supabase.from('schedule_assignments').insert({ business_id: business, work_date: date, shift_id: shift, employee_id: employee })
@@ -142,14 +145,16 @@ export async function saveScheduleBatch(form: FormData): Promise<ScheduleActionR
     }
     const additions = [...additionMap.values()]
 
-    const { supabase } = await requireBusinessContext(business)
+    const { supabase, isSupervisor } = await requireBusinessContext(business)
 
     // Validasi pegawai & shift sebelum mulai menulis agar tidak berhenti di tengah jalan.
     const employeeIds = [...new Set([...additions.map(a => a.employee_id), ...replacements.map(r => r.employee_id)])]
     if (employeeIds.length) {
-      const { data: emps, error } = await supabase.from('employees').select('id, name, is_active').eq('business_id', business).in('id', employeeIds)
+      const { data: emps, error } = isSupervisor
+        ? await supabase.rpc('schedule_branch_employees', { p_business: business })
+        : await supabase.from('employees').select('id, name, is_active').eq('business_id', business).in('id', employeeIds)
       if (error) throw new Error('Gagal memeriksa daftar pegawai.')
-      const empMap = new Map((emps ?? []).map(e => [e.id, e]))
+      const empMap = new Map(((emps ?? []) as { id: string; name: string; is_active: boolean }[]).map(e => [e.id, e]))
       for (const id of employeeIds) {
         const emp = empMap.get(id)
         if (!emp) throw new Error('Ada pegawai yang tidak ditemukan di cabang aktif. Muat ulang halaman.')

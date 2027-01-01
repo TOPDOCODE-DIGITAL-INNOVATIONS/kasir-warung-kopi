@@ -20,8 +20,9 @@ const json = value => JSON.parse(JSON.stringify(value))
 const range = { start: '2026-11-01', end: '2026-11-07' }
 const tx = (overrides = {}) => ({ id: 'tx', business_id: 'a', created_at: '2026-11-02T08:00:00+07:00', status: 'completed', grand_total: 20000, overpay_amount: 0, payment_type: 'tunai', items: [], ...overrides })
 
-test('default covers exactly seven inclusive days, even across months and years', () => {
-  assert.deepEqual(json(d.resolveOverviewRange(undefined, undefined, '2026-01-03')), { start: '2025-12-28', end: '2026-01-03', error: null })
+test('default follows the book period, from opening to closing date', () => {
+  const period = { start: '2026-12-26', end: '2027-01-25' }
+  assert.deepEqual(json(d.resolveOverviewRange(undefined, undefined, period)), { ...period, error: null })
   assert.equal(d.summarizeOverview(range, [], [], []).daily.length, 7)
 })
 
@@ -36,9 +37,9 @@ test('calendar range accepts a single day, 1–3 months and leap years, rejects 
 
 test('invalid, inverted and incomplete URL ranges fall back safely with an explanation', () => {
   for (const [from, to] of [['2026-02-30', '2026-03-01'], ['2026-11-05', '2026-11-01'], ['2026-11-01', undefined], ['2026-01-01', '2026-11-01'], ['9999-12-01', '9999-12-31']]) {
-    const result = d.resolveOverviewRange(from, to, '2026-11-12')
-    assert.equal(result.start, '2026-11-06')
-    assert.equal(result.end, '2026-11-12')
+    const result = d.resolveOverviewRange(from, to, { start: '2026-10-26', end: '2026-11-25' })
+    assert.equal(result.start, '2026-10-26')
+    assert.equal(result.end, '2026-11-25')
     assert.ok(result.error)
   }
 })

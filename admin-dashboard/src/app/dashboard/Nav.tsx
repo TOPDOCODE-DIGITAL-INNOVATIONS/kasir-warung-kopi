@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation'
 import { useMemo, useSyncExternalStore } from 'react'
 import { ChevronDown, Loader2 } from 'lucide-react'
 import Tooltip from '@/components/Tooltip'
-import { OWNER_NAV, PLATFORM_NAV, isActive } from './nav-config'
+import { OWNER_NAV, PLATFORM_NAV, SUPERVISOR_NAV, isActive } from './nav-config'
 
 const STORAGE_KEY = 'kasirku.nav.closed-groups'
 
@@ -27,11 +27,11 @@ function NavPending({ collapsed }: { collapsed: boolean }) {
     collapsed ? 'absolute right-1 top-1' : 'ml-auto'} ${pending ? 'opacity-100' : 'opacity-0'}`} />
 }
 
-export default function Nav({ onNavigate, platform = false, collapsed = false }: {
-  onNavigate?: () => void; platform?: boolean; collapsed?: boolean
+export default function Nav({ onNavigate, platform = false, supervisor = false, collapsed = false }: {
+  onNavigate?: () => void; platform?: boolean; supervisor?: boolean; collapsed?: boolean
 }) {
   const pathname = usePathname()
-  const groups = platform ? PLATFORM_NAV : OWNER_NAV
+  const groups = platform ? PLATFORM_NAV : supervisor ? SUPERVISOR_NAV : OWNER_NAV
   const raw = useSyncExternalStore(subscribe, snapshot, () => '[]')
   const closed = useMemo(() => parseClosed(raw), [raw])
 
@@ -42,7 +42,7 @@ export default function Nav({ onNavigate, platform = false, collapsed = false }:
   }
 
   return (
-    <nav aria-label="Navigasi utama" className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-4 [scrollbar-width:thin] ${collapsed ? 'px-2.5' : 'px-3'}`}>
+    <nav aria-label="Navigasi utama" className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden py-3.5 [scrollbar-width:thin] ${collapsed ? 'px-2' : 'px-2.5'}`}>
       {groups.map((group, index) => {
         const hasActive = group.items.some(item => isActive(pathname, item.href))
         const single = group.items.length === 1
@@ -51,13 +51,13 @@ export default function Nav({ onNavigate, platform = false, collapsed = false }:
         return (
           <section key={group.id} aria-label={group.label} className={index ? 'mt-4' : ''}>
             {collapsed
-              ? index > 0 && <div aria-hidden="true" className="mx-2 mb-4 h-px bg-white/8" />
+              ? index > 0 && <div aria-hidden="true" className="mx-2 mb-3.5 h-px bg-white/8" />
               : single
-                ? <p className="mb-1.5 px-3 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-gray-500">{group.label}</p>
+                ? <p className="mb-1 px-2.5 text-[11px] font-medium text-gray-500">{group.label}</p>
                 : <button type="button" onClick={() => toggle(group.id)} aria-expanded={open} aria-controls={listId} disabled={hasActive}
-                    className="group mb-1.5 flex w-full items-center justify-between rounded-md px-3 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.14em] text-gray-500 transition-colors hover:text-gray-300 focus-visible:outline-2 focus-visible:outline-champagne disabled:cursor-default disabled:hover:text-gray-500">
+                    className="group mb-1 flex w-full items-center justify-between rounded-md px-2.5 py-0.5 text-[11px] font-medium text-gray-500 transition-colors hover:text-gray-300 focus-visible:outline-2 focus-visible:outline-champagne disabled:cursor-default disabled:hover:text-gray-500">
                     <span>{group.label}</span>
-                    {!hasActive && <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 transition-transform duration-200 ${open ? '' : '-rotate-90'}`} />}
+                    {!hasActive && <ChevronDown aria-hidden="true" className={`h-3.5 w-3.5 transition-transform duration-150 ${open ? '' : '-rotate-90'}`} />}
                   </button>}
             <ul id={listId} hidden={!open} className="space-y-0.5">
               {group.items.map(({ href, label, description, icon: Icon }) => {
@@ -68,13 +68,12 @@ export default function Nav({ onNavigate, platform = false, collapsed = false }:
                       <><span className="block font-semibold text-white">{label}</span><span className="mt-0.5 block text-gray-300">{description}</span></>
                     }>
                       <Link href={href} onClick={onNavigate} aria-current={active ? 'page' : undefined}
-                        className={`relative flex items-center rounded-xl text-[13.5px] font-medium transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-champagne ${
-                          collapsed ? 'h-11 justify-center' : 'gap-3 px-3 py-2.5'
+                        className={`relative flex items-center rounded-lg text-[13.5px] font-medium transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-champagne ${
+                          collapsed ? 'h-10 justify-center' : 'gap-2.5 px-2.5 py-2'
                         } ${active
-                          ? 'bg-linear-to-r from-champagne/18 to-champagne/4 text-white shadow-[inset_0_0_0_1px_rgb(217_191_136/0.18)]'
+                          ? 'bg-white/11 text-white'
                           : 'text-gray-400 hover:bg-white/5 hover:text-gray-100'}`}>
-                        {active && <span aria-hidden="true" className={`absolute top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-champagne ${collapsed ? '-left-2.5' : '-left-3'}`} />}
-                        <Icon aria-hidden="true" strokeWidth={active ? 2.1 : 1.8} className={`h-[18px] w-[18px] shrink-0 ${active ? 'text-champagne' : ''}`} />
+                        <Icon aria-hidden="true" strokeWidth={active ? 2 : 1.75} className={`h-[17px] w-[17px] shrink-0 ${active ? 'text-champagne' : ''}`} />
                         <span className={collapsed ? 'sr-only' : 'truncate'}>{label}</span>
                         <span className="sr-only">. {description}</span>
                         <NavPending collapsed={collapsed} />

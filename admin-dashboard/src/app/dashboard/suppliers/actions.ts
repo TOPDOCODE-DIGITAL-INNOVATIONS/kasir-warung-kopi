@@ -13,11 +13,12 @@ const supplierColumns = 'id,code,name,contact_name,email,phone,address,notes,is_
 const historyPageSize = 20
 
 export async function getSuppliers(): Promise<Supplier[]> {
-  const { supabase, user } = await getBusinessContext()
+  const { supabase, user, ownerId } = await getBusinessContext()
+  const scopedOwner = ownerId ?? user.id
   const suppliers: Supplier[] = []
   for (let from = 0; ; from += 500) {
     const { data, error } = await supabase.from('suppliers').select(supplierColumns)
-      .eq('owner_id', user.id).order('is_active', { ascending: false }).order('name').order('id').range(from, from + 499)
+      .eq('owner_id', scopedOwner).order('is_active', { ascending: false }).order('name').order('id').range(from, from + 499)
     if (error) throw new Error('Daftar supplier belum berhasil dimuat.')
     suppliers.push(...data)
     if (data.length < 500) return suppliers
@@ -47,7 +48,8 @@ function refreshSuppliers() {
 export async function saveSupplier(form: FormData) {
   try {
     await assertWritable()
-    const { supabase, user } = await getBusinessContext()
+    const { supabase, user, ownerId } = await getBusinessContext()
+    const scopedOwner = ownerId ?? user.id
     const id = String(form.get('id') ?? '')
     if (id && !uuid(id)) throw new Error('Supplier tidak valid.')
     const name = optionalText(form, 'name', 'Nama supplier', 150)
@@ -65,8 +67,8 @@ export async function saveSupplier(form: FormData) {
     }
 
     const query = id
-      ? supabase.from('suppliers').update(fields).eq('owner_id', user.id).eq('id', id).eq('updated_at', supplierVersion(form))
-      : supabase.from('suppliers').insert({ ...fields, owner_id: user.id })
+      ? supabase.from('suppliers').update(fields).eq('owner_id', scopedOwner).eq('id', id).eq('updated_at', supplierVersion(form))
+      : supabase.from('suppliers').insert({ ...fields, owner_id: scopedOwner })
     const { data, error } = await query.select('id').maybeSingle()
     if (error?.code === '23505') throw new Error('Kode supplier sudah digunakan.')
     if (error) throw new Error('Supplier belum berhasil disimpan. Silakan coba kembali.')
@@ -82,12 +84,13 @@ export async function saveSupplier(form: FormData) {
 export async function setSupplierStatus(form: FormData) {
   try {
     await assertWritable()
-    const { supabase, user } = await getBusinessContext()
+    const { supabase, user, ownerId } = await getBusinessContext()
+    const scopedOwner = ownerId ?? user.id
     const id = String(form.get('id') ?? ''), status = form.get('status')
     if (!uuid(id) || (status !== 'active' && status !== 'inactive')) throw new Error('Status supplier tidak valid.')
     const active = status === 'active'
     const { data, error } = await supabase.from('suppliers').update({ is_active: active })
-      .eq('owner_id', user.id).eq('id', id).eq('updated_at', supplierVersion(form)).select('id').maybeSingle()
+      .eq('owner_id', scopedOwner).eq('id', id).eq('updated_at', supplierVersion(form)).select('id').maybeSingle()
     if (error || !data) throw new Error('Status belum berhasil diubah. Muat ulang halaman dan coba kembali.')
     refreshSuppliers()
     return { success: true, message: active ? 'Supplier diaktifkan kembali.' : 'Supplier dinonaktifkan.' }
@@ -99,7 +102,8 @@ export async function setSupplierStatus(form: FormData) {
 
 export async function getSupplierHistory(id: string, cursor: HistoryCursor = { purchases: 0, expenses: 0 }): Promise<SupplierHistory> {
   try {
-    const { supabase, user, businesses } = await getBusinessContext()
+    const { supabase, user, businesses, isSupervisor } = await getBusinessContext()
+    if (isSupervisor) return { rows: [], next: null, error: 'Riwayat transaksi pembelian hanya tersedia untuk Owner.' }
     if (!uuid(id) || !cursor || ![cursor.purchases, cursor.expenses].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 2147483600)) {
       throw new Error('Permintaan riwayat supplier tidak valid.')
     }

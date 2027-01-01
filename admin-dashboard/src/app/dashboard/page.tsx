@@ -1,8 +1,9 @@
 import Link from 'next/link'
+import { redirect } from 'next/navigation'
 import { getBusinessContext } from '@/lib/business-context'
 import { pickBusinessId } from '@/lib/business-filter'
 import { dayKey } from '@/lib/format'
-import { formatRange } from '@/lib/book-period'
+import { bookPeriod, formatRange, type BookRule } from '@/lib/book-period'
 import { EdHeader, ed } from '@/components/editorial'
 import DashboardClient from './DashboardClient'
 import OverviewFilters from './OverviewFilters'
@@ -14,10 +15,17 @@ const first = (value: string | string[] | undefined) => Array.isArray(value) ? v
 
 export default async function DashboardPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams
-  const { businesses } = await getBusinessContext()
+  const { supabase, businesses, isSupervisor } = await getBusinessContext()
+  if (isSupervisor) redirect('/dashboard/products')
   const businessId = pickBusinessId(params.b)
   const today = dayKey(new Date())
-  const range = resolveOverviewRange(first(params.from), first(params.to), today)
+  // "Semua cabang" memakai aturan tutup buku cabang pertama, sama seperti halaman laporan.
+  const ruleBusiness = businessId ?? businesses[0]?.id
+  const { data: rules } = ruleBusiness
+    ? await supabase.from('book_period_rules').select('start_day, effective_from').eq('business_id', ruleBusiness)
+    : { data: null }
+  const period = bookPeriod((rules ?? []) as BookRule[], today)
+  const range = resolveOverviewRange(first(params.from), first(params.to), period)
   if (!businesses.length) return (
     <section className={`${ed.card} mx-auto max-w-xl px-6 py-14 text-center`}>
       <p className={ed.label}>Langkah pertama</p>
@@ -34,7 +42,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
   return (
     <div className="space-y-4">
       <EdHeader title="Overview" meta={<>{branch} · {formatRange(range.start, range.end)} · data kasir yang sudah tersinkron</>} />
-      <OverviewFilters key={`${businessId}-${range.start}-${range.end}`} businesses={businesses} businessId={businessId} range={range} today={today} notice={range.error} />
+      <OverviewFilters key={`${businessId}-${range.start}-${range.end}`} businesses={businesses} businessId={businessId} range={range} period={period} today={today} notice={range.error} />
       {error && <p role="alert" className={`${ed.card} px-4 py-3 text-[13px] text-negative`}>{error}</p>}
       {data && <DashboardClient summary={data} range={range} showBusiness={!businessId && businesses.length > 1} />}
     </div>

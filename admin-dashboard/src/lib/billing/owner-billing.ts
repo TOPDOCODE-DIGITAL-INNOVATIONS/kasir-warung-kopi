@@ -81,11 +81,13 @@ const UNLIMITED: Access = {
   state: 'active', endsAt: null, graceEndsAt: null, daysLeft: 0, readOnly: false, paymentIssue: false, showReminder: false,
 }
 
-/** Billing + hak akses akun yang sedang login (di-cache per request). */
+/** Billing + hak akses akun yang sedang login (di-cache per request). Supervisor mengikuti status Owner cabangnya. */
 export const getCurrentOwnerAccess = cache(async (): Promise<{ billing: OwnerBilling | null; access: Access }> => {
-  const { user, account } = await getBusinessContext()
+  const { user, account, ownerId } = await getBusinessContext()
   if (account.role === 'super_admin') return { billing: null, access: UNLIMITED }
-  const billing = await readOwnerBilling(user.id)
+  const billingOwnerId = ownerId ?? (account.role === 'owner' ? user.id : null)
+  if (!billingOwnerId) return { billing: null, access: UNLIMITED }
+  const billing = await readOwnerBilling(billingOwnerId)
   return { billing, access: billing ? computeAccess(billing) : UNLIMITED }
 })
 

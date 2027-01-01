@@ -31,7 +31,7 @@ Tombol global Stok Opname menampilkan seluruh produk dengan pelacakan aktif pada
 
 Sebelum penyimpanan, tampilkan ringkasan saldo sebelum/sesudah dan selisih. Stok awal produk baru masih dapat diisi saat membuat produk. Saldo produk lama tidak diedit langsung pada Edit Produk; pengaktifan pelacakan dimulai dari 0, dilanjutkan melalui opname. Perubahan setting pelacakan tetap dicatat pada jurnal lama.
 
-Menu aksi produk memakai popover native: Edit Produk, Kelola Stok, Riwayat, Hapus. Kelola Stok membuka form penyesuaian untuk produk tersebut. Kolom Cabang tidak ditampilkan karena mengikuti cabang aktif. Stok tidak dilacak ditampilkan sebagai teks; angka `-1` tetap dipertahankan untuk kompatibilitas format POS. Update stok menampilkan waktu perubahan saldo atau konfirmasi opname, bukan waktu edit nama/harga. Data lama tanpa waktu stok yang dapat dipastikan ditampilkan `—`.
+Menu aksi produk memakai popover native: Edit Produk, Update Stok, Riwayat, Hapus. Update Stok membuka form penyesuaian satu produk; Stok Opname hanya mengisi sisa fisik. Di bawah lebar `xl` daftar tampil sebagai kartu. Kolom Cabang tidak ditampilkan karena mengikuti cabang aktif. Stok tidak dilacak ditampilkan sebagai teks; angka `-1` tetap dipertahankan untuk kompatibilitas format POS. Update stok menampilkan waktu perubahan saldo atau konfirmasi opname, bukan waktu edit nama/harga. Data lama tanpa waktu stok yang dapat dipastikan ditampilkan `—`.
 
 Riwayat Produk menggabungkan akses dokumen opname/penyesuaian baru, jurnal lama, dan dokumen pembelian. Tampilan dibatasi 100 penyesuaian, 50 event lama dan 50 rincian pembelian terbaru; backup memuat keseluruhan data. Backup JSON/CSV ditambah pilihan pembelian, rincian pembelian, dokumen opname dan rinciannya.
 

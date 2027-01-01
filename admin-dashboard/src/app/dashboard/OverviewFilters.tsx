@@ -9,23 +9,31 @@ import { maxOverviewEnd, overviewRangeError, shiftDay, type OverviewRange } from
 
 const PRESETS = [{ label: 'Hari ini', days: 1 }, { label: '7 hari', days: 7 }, { label: '30 hari', days: 30 }]
 
-export default function OverviewFilters({ businesses, businessId, range, today, notice }: {
-  businesses: { id: string; name: string }[]; businessId: string | null; range: OverviewRange; today: string; notice: string | null
+export default function OverviewFilters({ businesses, businessId, range, period, today, notice }: {
+  businesses: { id: string; name: string }[]; businessId: string | null; range: OverviewRange; period: OverviewRange; today: string; notice: string | null
 }) {
   const [start, setStart] = useState(range.start), [end, setEnd] = useState(range.end)
   const [error, setError] = useState<string | null>(null)
-  const presetHref = (days: number) => `/dashboard?${new URLSearchParams({
-    ...(businessId ? { b: businessId } : {}), from: shiftDay(today, 1 - days), to: today,
+  const rangeHref = (from: string, to: string) => `/dashboard?${new URLSearchParams({
+    ...(businessId ? { b: businessId } : {}), from, to,
   })}`
+  const periodActive = range.start === period.start && range.end === period.end
+  const periodHref = businessId ? `/dashboard?${new URLSearchParams({ b: businessId })}` : '/dashboard'
 
   return (
-    <section aria-label="Filter periode dan cabang" className={`${ed.card} flex flex-wrap items-end justify-between gap-3 p-3`}>
-      <nav aria-label="Periode cepat" className="flex rounded-md border border-line bg-line-soft p-0.5">
+    <section aria-label="Filter periode dan cabang" className={`${ed.card} flex flex-wrap items-end justify-between gap-3 p-3.5`}>
+      <nav aria-label="Periode cepat" className="flex flex-wrap rounded-lg border border-line bg-paper p-0.5">
+        <LoadingLink href={periodHref} aria-current={periodActive ? 'true' : undefined}
+          className={`inline-flex min-h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ink ${
+            periodActive ? 'bg-espresso-900 text-white' : 'text-ink-2 hover:text-ink'}`}>
+          Periode ini
+        </LoadingLink>
         {PRESETS.map(preset => {
-          const active = range.end === today && range.start === shiftDay(today, 1 - preset.days)
-          return <LoadingLink key={preset.label} href={presetHref(preset.days)} aria-current={active ? 'true' : undefined}
-            className={`inline-flex min-h-8 items-center gap-1.5 rounded-[5px] border px-3 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ink ${
-              active ? 'border-line bg-white text-ink' : 'border-transparent text-ink-2 hover:text-ink'}`}>
+          const from = shiftDay(today, 1 - preset.days)
+          const active = !periodActive && range.end === today && range.start === from
+          return <LoadingLink key={preset.label} href={rangeHref(from, today)} aria-current={active ? 'true' : undefined}
+            className={`inline-flex min-h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ink ${
+              active ? 'bg-espresso-900 text-white' : 'text-ink-2 hover:text-ink'}`}>
             {preset.label}
           </LoadingLink>
         })}

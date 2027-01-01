@@ -87,3 +87,33 @@ export function summarizeSales(rows: Row[]): Map<string, { quantity: number; amo
   }
   return new Map([...totals].map(([key, value]) => [key, { quantity: Number(decimal(value.quantity)), amount: Number(decimal(value.amount)) }]))
 }
+
+/** Angka ketikan pengguna: koma desimal diterima; "1.500" ditolak karena bisa berarti 1500 atau 1,5. */
+export function normalizeQuantity(input: string): string {
+  const text = input.trim()
+  if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(text)) throw new Error('Tulis angka tanpa titik ribuan, contoh 1500. Untuk desimal pakai koma, contoh 1,5.')
+  return text.replace(',', '.')
+}
+/** Tombol − / +. Isian tidak valid dianggap 0; hasil tidak pernah negatif. */
+export function stepQuantity(value: string, delta: 1 | -1): string {
+  let current = BigInt(0)
+  try { current = scaled(normalizeQuantity(value)) } catch { /* mulai dari 0 */ }
+  const next = current + BigInt(delta) * SCALE
+  return String(Number(decimal(next < 0 ? BigInt(0) : next))).replace('.', ',')
+}
+export function stockStatus(stock: number, minStock: number): 'untracked' | 'out' | 'low' | 'ok' {
+  if (stock < 0) return 'untracked'
+  if (stock === 0) return 'out'
+  return stock <= minStock ? 'low' : 'ok'
+}
+/** Draf opname tersimpan. Baris yang stoknya sudah berubah dibuang agar hitungan lama tidak menimpa. */
+export function restoreCounts(saved: string | null, products: { inventoryId: string; version: string }[]): Record<string, string> {
+  try {
+    const data: unknown = JSON.parse(saved ?? '{}')
+    if (!isRow(data)) return {}
+    return Object.fromEntries(products.flatMap(p => {
+      const row = data[p.inventoryId]
+      return isRow(row) && row.version === p.version && typeof row.quantity === 'string' ? [[p.inventoryId, row.quantity]] : []
+    }))
+  } catch { return {} }
+}

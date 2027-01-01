@@ -38,11 +38,12 @@ export function overviewRangeError(start: string, end: string): string | null {
   return null
 }
 
-export function resolveOverviewRange(from: string | undefined, to: string | undefined, today: string) {
-  const fallback = { start: shiftDay(today, -6), end: today }
+/** Tanpa filter, Overview mengikuti periode buku berjalan (buka buku s.d. tutup buku). */
+export function resolveOverviewRange(from: string | undefined, to: string | undefined, period: OverviewRange) {
+  const fallback = { start: period.start, end: period.end }
   if (!from && !to) return { ...fallback, error: null }
   const error = overviewRangeError(from ?? '', to ?? '')
-  return error ? { ...fallback, error: `${error} Filter dikembalikan ke 7 hari terakhir.` } : { start: from!, end: to!, error: null }
+  return error ? { ...fallback, error: `${error} Filter dikembalikan ke periode buku berjalan.` } : { start: from!, end: to!, error: null }
 }
 
 function localDay(timestamp: string) {

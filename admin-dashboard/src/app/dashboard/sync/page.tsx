@@ -13,29 +13,38 @@ const EVENT_COLUMNS = 'created_at, direction, http_status, error, device_code, d
 const eventsSince = () => new Date(Date.now() - 7 * 86400000).toISOString()
 
 export default async function SyncPage() {
-  const { supabase, businessId } = await getBusinessContext()
-  const [{ data: businesses }, siteUrl, events] = await Promise.all([
-    supabase.from('businesses').select('id, name, last_synced_at, last_device_code').eq('id', businessId ?? EMPTY_BUSINESS_ID),
+  const { supabase, businessId, isSupervisor } = await getBusinessContext()
+  const [branchRes, siteUrl, events] = await Promise.all([
+    isSupervisor
+      ? supabase.rpc('accessible_businesses')
+      : supabase.from('businesses').select('id, name, last_synced_at, last_device_code').eq('id', businessId ?? EMPTY_BUSINESS_ID),
     getSiteUrl(),
     supabase.from('sync_events').select(EVENT_COLUMNS).eq('business_id', businessId ?? EMPTY_BUSINESS_ID)
       .gte('created_at', eventsSince()).order('created_at', { ascending: false }).limit(1000),
   ])
 
-  const rows = businesses ?? []
-  const steps = [
-    <>Buka <Link href="/dashboard/businesses" className="font-semibold text-blue-700 hover:underline">Cabang &amp; Token</Link>, salin token cabang.</>,
-    <>Di tablet/HP kasir buka <code className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-xs">{siteUrl}/kasir/</code> lalu pasang (Add to Home Screen).</>,
-    <>Login sebagai Owner di kasir → <strong>Pengaturan</strong> → bagian Sinkronisasi → tempel token → Simpan.</>,
-    <>Tekan <strong>Tes Sync Sekarang</strong>. Setelah itu sync berjalan otomatis saat online.</>,
-  ]
+  type SyncBranch = { id: string; name: string; last_synced_at: string | null; last_device_code: string | null }
+  const rows = ((branchRes.data ?? []) as SyncBranch[]).filter((b) => b.id === businessId)
+  const steps = isSupervisor
+    ? [
+        <>Minta Owner membagikan Link Kasir atau token cabang dari dashboard Owner.</>,
+        <>Di tablet/HP kasir buka <code className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-xs">{siteUrl}/kasir/</code> lalu pasang (Add to Home Screen).</>,
+        <>Pastikan perangkat kasir online lalu pantau status koneksi di halaman ini.</>,
+      ]
+    : [
+        <>Buka <Link href="/dashboard/businesses" className="font-semibold text-blue-700 hover:underline">Cabang &amp; Token</Link>, salin token cabang.</>,
+        <>Di tablet/HP kasir buka <code className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-xs">{siteUrl}/kasir/</code> lalu pasang (Add to Home Screen).</>,
+        <>Login sebagai Owner di kasir → <strong>Pengaturan</strong> → bagian Sinkronisasi → tempel token → Simpan.</>,
+        <>Tekan <strong>Tes Sync Sekarang</strong>. Setelah itu sync berjalan otomatis saat online.</>,
+      ]
 
   return (
     <div className="space-y-6">
       <PageHeader eyebrow="Sistem & Akun" title="Status Sinkronisasi" description="Menghubungkan aplikasi kasir offline dengan database." />
 
       {rows.length === 0
-        ? <div className={ui.panel}><EmptyState icon={RefreshCw} title="Belum ada cabang" description="Buat cabang terlebih dahulu untuk menghubungkan aplikasi kasir."
-            action={<Link href="/dashboard/businesses" className={ui.btnPrimary}>Buka Cabang &amp; Token</Link>} /></div>
+        ? <div className={ui.panel}><EmptyState icon={RefreshCw} title="Belum ada cabang" description={isSupervisor ? 'Belum ada cabang yang ditugaskan kepada akun Anda.' : 'Buat cabang terlebih dahulu untuk menghubungkan aplikasi kasir.'}
+            action={!isSupervisor ? <Link href="/dashboard/businesses" className={ui.btnPrimary}>Buka Cabang &amp; Token</Link> : undefined} /></div>
         : rows.map((b) => (
           <section key={b.id} aria-label={`Status sync ${b.name}`} className="relative overflow-hidden rounded-3xl bg-espresso-900 p-6 text-white shadow-lg sm:p-8">
             <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-24 h-72 w-72 rounded-full bg-champagne/15 blur-3xl" />

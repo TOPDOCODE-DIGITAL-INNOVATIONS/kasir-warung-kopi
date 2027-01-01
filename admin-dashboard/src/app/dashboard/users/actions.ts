@@ -14,7 +14,19 @@ type Supabase = Awaited<ReturnType<typeof createClient>>
 const isRow = (value: unknown): value is Row => !!value && typeof value === 'object' && !Array.isArray(value)
 const isUuid = (value: string) => /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value)
 
-async function readBusinesses(supabase: Supabase, ownerId: string, includeCashiers: boolean, businessId: string | null) {
+async function readBusinesses(supabase: Supabase, ownerId: string, includeCashiers: boolean, businessId: string | null, isSupervisor = false) {
+  if (isSupervisor) {
+    const { data, error } = await supabase.rpc('accessible_businesses')
+    if (error) throw new Error('Gagal memuat data user. Muat ulang halaman untuk mencoba lagi.')
+    return ((data ?? []) as Row[])
+      .filter((b) => !businessId || b.id === businessId)
+      .map((b) => ({
+        id: b.id,
+        name: b.name,
+        pos_config_updated_at: b.pos_config_updated_at,
+        config: b.pos_config,
+      }))
+  }
   const rows: Row[] = []
   let after: string | undefined
   while (true) {
@@ -34,10 +46,10 @@ async function readBusinesses(supabase: Supabase, ownerId: string, includeCashie
 }
 
 export async function getCashierUsers(requestedBusinessId: string | null) {
-  const { supabase, user, businesses: ownedBusinesses, businessId } = await getBusinessContext()
+  const { supabase, user, businesses: ownedBusinesses, businessId, isSupervisor } = await getBusinessContext()
   if (requestedBusinessId && requestedBusinessId !== businessId) throw new Error('Cabang tidak sesuai dengan cabang aktif.')
   // Only the selected config is fetched; never a query per cashier.
-  const configRows = businessId ? await readBusinesses(supabase, user.id, true, businessId) : []
+  const configRows = businessId ? await readBusinesses(supabase, user.id, true, businessId, isSupervisor) : []
   const businesses = ownedBusinesses.filter(b => b.id === businessId)
   const users: CashierRow[] = configRows.flatMap((business) => {
     const config = isRow(business.config) ? business.config : null
@@ -82,11 +94,20 @@ export async function addCashier(formData: FormData): Promise<UserActionResult> 
   if (!/^\d{4,6}$/.test(pin)) return fail('PIN wajib 4–6 digit angka.')
   if (pin !== confirmation) return fail('Konfirmasi PIN tidak sama.')
 
-  const { supabase, user, businessId: activeBusinessId } = await getBusinessContext()
+  const { supabase, user, businessId: activeBusinessId, isSupervisor } = await getBusinessContext()
   if (businessId !== activeBusinessId) return fail('Cabang aktif sudah berubah. Muat ulang halaman sebelum mencoba lagi.')
-  const { data: business, error } = await supabase.from('businesses')
-    .select('id,name,pos_config,pos_config_updated_at').eq('id', businessId).eq('owner_id', user.id).maybeSingle()
-  if (error) return fail('Gagal memeriksa data cabang. Silakan coba kembali.')
+  if (isSupervisor && role === 'Owner') return fail('Supervisor hanya dapat menambahkan user dengan role Kasir atau Supervisor.')
+  let business: Row | null = null
+  if (isSupervisor) {
+    const { data, error } = await supabase.rpc('accessible_businesses')
+    if (error) return fail('Gagal memeriksa data cabang. Silakan coba kembali.')
+    business = ((data ?? []) as Row[]).find((b) => b.id === businessId) ?? null
+  } else {
+    const { data, error } = await supabase.from('businesses')
+      .select('id,name,pos_config,pos_config_updated_at').eq('id', businessId).eq('owner_id', user.id).maybeSingle()
+    if (error) return fail('Gagal memeriksa data cabang. Silakan coba kembali.')
+    business = data as Row | null
+  }
   if (!business) return fail('Cabang tidak ditemukan atau tidak dapat diakses.')
   const version = business.pos_config_updated_at as string | null
   if (String(formData.get('config_version')) !== (version ?? '')) {
@@ -95,6 +116,7 @@ export async function addCashier(formData: FormData): Promise<UserActionResult> 
   // Cabang kosong disiapkan dari server (menu kosong + user pertama). Konfigurasi rusak/parsial
   // tidak pernah ditimpa agar menu/pengaturan perangkat tidak hilang.
   const empty = business.pos_config === null || business.pos_config === undefined
+  if (empty && isSupervisor) return fail('Cabang ini belum disiapkan. Minta Owner menambahkan user pertama.')
   if (!empty && !validConfig(business.pos_config)) return fail('Konfigurasi kasir cabang tidak valid. Sinkronkan aplikasi kasir lalu coba lagi.')
   if (empty && role !== 'Owner') return fail('Cabang ini belum punya user. User pertama harus memiliki role Owner.')
   const config = empty
@@ -110,15 +132,45 @@ export async function addCashier(formData: FormData): Promise<UserActionResult> 
     pinSalt, pinHash: createHash('sha256').update(`${pinSalt}:${pin}`).digest('hex'),
   }
   const updatedAt = new Date(Math.max(Date.now(), version ? new Date(version).getTime() + 1 : 0)).toISOString()
-  let update = supabase.from('businesses').update({
-    pos_config: { ...config, cashiers: [...config.cashiers, cashier] }, pos_config_updated_at: updatedAt,
-  }).eq('id', businessId).eq('owner_id', user.id)
-  update = version ? update.eq('pos_config_updated_at', version) : update.is('pos_config_updated_at', null)
-  const { data: changed, error: updateError } = await update.select('id')
-  if (updateError) return fail('User belum berhasil ditambahkan. Silakan coba kembali.')
-  if (!changed?.length) return fail('Data cabang sudah berubah. Muat ulang halaman sebelum mencoba lagi.')
+  if (isSupervisor) {
+    const { data: ok, error: updateError } = await supabase.rpc('update_branch_pos_config', {
+      p_business: businessId,
+      p_expected_version: version,
+      p_config: { ...config, cashiers: [...config.cashiers, cashier] },
+      p_updated_at: updatedAt,
+    })
+    if (updateError) return fail('User belum berhasil ditambahkan. Silakan coba kembali.')
+    if (!ok) return fail('Data cabang sudah berubah. Muat ulang halaman sebelum mencoba lagi.')
+  } else {
+    let update = supabase.from('businesses').update({
+      pos_config: { ...config, cashiers: [...config.cashiers, cashier] }, pos_config_updated_at: updatedAt,
+    }).eq('id', businessId).eq('owner_id', user.id)
+    update = version ? update.eq('pos_config_updated_at', version) : update.is('pos_config_updated_at', null)
+    const { data: changed, error: updateError } = await update.select('id')
+    if (updateError) return fail('User belum berhasil ditambahkan. Silakan coba kembali.')
+    if (!changed?.length) return fail('Data cabang sudah berubah. Muat ulang halaman sebelum mencoba lagi.')
+  }
   revalidatePath('/dashboard/users')
-  return { success: true, message: 'User berhasil ditambahkan. Profil dan PIN diterapkan setelah perangkat kasir melakukan sinkronisasi.' }
+  // Data pegawai memuat gaji, jadi hanya Owner yang boleh membuatnya.
+  const note = !isSupervisor && formData.get('register_employee') === 'on'
+    ? ` ${await registerEmployee(supabase, businessId, name, cashier.id)}` : ''
+  return { success: true, message: `User berhasil ditambahkan. Profil dan PIN diterapkan setelah perangkat kasir melakukan sinkronisasi.${note}` }
+}
+
+/** Daftarkan user baru sebagai pegawai agar muncul di Jadwal Staff dan Gaji Pegawai. User sudah tersimpan, jadi gagal di sini tidak membatalkannya. */
+async function registerEmployee(supabase: Supabase, businessId: string, name: string, cashierId: string) {
+  const failed = 'Namun data pegawai belum tersimpan; tambahkan lewat halaman Gaji Pegawai.'
+  const { data, error } = await supabase.from('employees').select('name').eq('business_id', businessId).limit(1000)
+  if (error) return failed
+  const key = name.toLowerCase()
+  if ((data ?? []).some((e) => String(e.name).trim().toLowerCase() === key)) {
+    return 'Pegawai dengan nama ini sudah ada, jadi tidak dibuat ulang.'
+  }
+  const { error: insertError } = await supabase.from('employees').insert({ business_id: businessId, name, cashier_id: cashierId })
+  if (insertError) return failed
+  revalidatePath('/dashboard/schedule')
+  revalidatePath('/dashboard/payroll')
+  return 'Pegawai juga ditambahkan; atur gaji pokoknya di halaman Gaji Pegawai.'
 }
 
 async function changeCashier(formData: FormData, remove: boolean): Promise<UserActionResult> {
@@ -136,11 +188,20 @@ async function changeCashier(formData: FormData, remove: boolean): Promise<UserA
     if (!AVATAR_COLORS.some((allowed) => allowed.value === color)) return fail('Pilih warna avatar yang tersedia.')
   }
 
-  const { supabase, user, businessId: activeBusinessId } = await getBusinessContext()
+  const { supabase, user, businessId: activeBusinessId, isSupervisor } = await getBusinessContext()
   if (businessId !== activeBusinessId) return fail('Cabang aktif sudah berubah. Muat ulang halaman sebelum mencoba lagi.')
-  const { data: business, error } = await supabase.from('businesses')
-    .select('id,pos_config,pos_config_updated_at').eq('id', businessId).eq('owner_id', user.id).maybeSingle()
-  if (error) return fail('Gagal memeriksa data cabang. Silakan coba kembali.')
+  if (isSupervisor && !remove && role === 'Owner') return fail('Supervisor tidak dapat menetapkan role Owner.')
+  let business: Row | null = null
+  if (isSupervisor) {
+    const { data, error } = await supabase.rpc('accessible_businesses')
+    if (error) return fail('Gagal memeriksa data cabang. Silakan coba kembali.')
+    business = ((data ?? []) as Row[]).find((b) => b.id === businessId) ?? null
+  } else {
+    const { data, error } = await supabase.from('businesses')
+      .select('id,pos_config,pos_config_updated_at').eq('id', businessId).eq('owner_id', user.id).maybeSingle()
+    if (error) return fail('Gagal memeriksa data cabang. Silakan coba kembali.')
+    business = data as Row | null
+  }
   if (!business) return fail('Cabang tidak ditemukan atau tidak dapat diakses.')
   const version = business.pos_config_updated_at as string | null
   if (String(formData.get('config_version')) !== (version ?? '')) {
@@ -156,12 +217,15 @@ async function changeCashier(formData: FormData, remove: boolean): Promise<UserA
   }
   const targets = cashiers.filter((cashier) => cashier.id === cashierId)
   if (targets.length !== 1) return fail('User tidak ditemukan atau datanya tidak valid. Muat ulang halaman.')
+  if (isSupervisor && targets[0].role === 'Owner') {
+    return fail('Supervisor tidak dapat mengubah atau menghapus profil Owner.')
+  }
   const updatedCashiers = remove
     ? cashiers.filter((cashier) => cashier.id !== cashierId)
     : cashiers.map((cashier) => cashier.id === cashierId ? { ...cashier, name, role, avatarColor: color } : cashier)
   if (!updatedCashiers.some((cashier) => cashier.role === 'Owner')) return fail('Setiap cabang harus memiliki minimal satu Owner.')
 
-  if (remove) {
+  if (remove && !isSupervisor) {
     const { data: shifts, error: shiftError } = await supabase.from('shifts').select('id')
       .eq('business_id', businessId).eq('cashier_id', cashierId).eq('status', 'open').limit(1)
     if (shiftError) return fail('Gagal memeriksa shift kasir. Silakan coba kembali.')
@@ -170,12 +234,23 @@ async function changeCashier(formData: FormData, remove: boolean): Promise<UserA
 
   // Compare-and-set prevents a concurrent admin/device edit from being overwritten by this snapshot.
   const updatedAt = new Date(Math.max(Date.now(), version ? new Date(version).getTime() + 1 : 0)).toISOString()
-  let update = supabase.from('businesses').update({ pos_config: { ...config, cashiers: updatedCashiers }, pos_config_updated_at: updatedAt })
-    .eq('id', businessId).eq('owner_id', user.id)
-  update = version ? update.eq('pos_config_updated_at', version) : update.is('pos_config_updated_at', null)
-  const { data: changed, error: updateError } = await update.select('id')
-  if (updateError) return fail('Perubahan belum berhasil disimpan. Silakan coba kembali.')
-  if (!changed.length) return fail('Data cabang sudah berubah. Tutup dialog dan muat ulang halaman sebelum mencoba lagi.')
+  if (isSupervisor) {
+    const { data: ok, error: updateError } = await supabase.rpc('update_branch_pos_config', {
+      p_business: businessId,
+      p_expected_version: version,
+      p_config: { ...config, cashiers: updatedCashiers },
+      p_updated_at: updatedAt,
+    })
+    if (updateError) return fail('Perubahan belum berhasil disimpan. Silakan coba kembali.')
+    if (!ok) return fail('Data cabang sudah berubah. Tutup dialog dan muat ulang halaman sebelum mencoba lagi.')
+  } else {
+    let update = supabase.from('businesses').update({ pos_config: { ...config, cashiers: updatedCashiers }, pos_config_updated_at: updatedAt })
+      .eq('id', businessId).eq('owner_id', user.id)
+    update = version ? update.eq('pos_config_updated_at', version) : update.is('pos_config_updated_at', null)
+    const { data: changed, error: updateError } = await update.select('id')
+    if (updateError) return fail('Perubahan belum berhasil disimpan. Silakan coba kembali.')
+    if (!changed.length) return fail('Data cabang sudah berubah. Tutup dialog dan muat ulang halaman sebelum mencoba lagi.')
+  }
   revalidatePath('/dashboard/users')
   return { success: true, message: remove ? 'User berhasil dihapus. Perubahan diterapkan di perangkat kasir setelah sinkronisasi.' : 'User berhasil diperbarui. Perubahan diterapkan di perangkat kasir setelah sinkronisasi.' }
 }

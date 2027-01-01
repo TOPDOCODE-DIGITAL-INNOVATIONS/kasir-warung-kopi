@@ -16,13 +16,13 @@ export async function POST(request: Request) {
     const form = await request.formData(), file = form.get('file')
     const businessId = String(form.get('business_id') ?? ''), productId = String(form.get('product_id') ?? '')
     if (!uuid(businessId) || !uuid(productId) || !(file instanceof File)) return NextResponse.json({ error: 'Data foto tidak valid.' }, { status: 400 })
-    await requireBusinessContext(businessId)
+    const { ownerId } = await requireBusinessContext(businessId)
     if ((await getCurrentOwnerAccess()).access.readOnly) return NextResponse.json({ error: READ_ONLY_MESSAGE }, { status: 403 })
     const invalid = productImageError(file.size, file.type)
     if (invalid) return NextResponse.json({ error: invalid }, { status: 400 })
     const bytes = new Uint8Array(await file.arrayBuffer())
     if (!imageMatchesType(bytes, file.type)) return NextResponse.json({ error: 'Isi file tidak sesuai format gambar.' }, { status: 400 })
-    const path = `${user.id}/${businessId}/${productId}/${crypto.randomUUID()}.webp`
+    const path = `${ownerId}/${businessId}/${productId}/${crypto.randomUUID()}.webp`
     const { error } = await db.storage.from(PRODUCT_IMAGE_BUCKET).upload(path, bytes, { contentType: file.type, cacheControl: '31536000', upsert: false })
     if (error) return NextResponse.json({ error: 'Foto belum berhasil diunggah. Pastikan bucket foto produk sudah disiapkan.' }, { status: 500 })
     const { data } = db.storage.from(PRODUCT_IMAGE_BUCKET).getPublicUrl(path)

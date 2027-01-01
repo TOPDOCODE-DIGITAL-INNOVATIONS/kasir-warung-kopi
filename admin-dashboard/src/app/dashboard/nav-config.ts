@@ -34,6 +34,20 @@ export const OWNER_NAV: NavGroup[] = [
   ] },
 ]
 
+export const SUPERVISOR_NAV: NavGroup[] = [
+  { id: 'inventori', label: 'Produk & Inventori', items: [
+    { href: '/dashboard/products', label: 'Produk', icon: Package, description: 'Kelola barang jual, bahan beli, harga, HPP, dan stok cabang.' },
+    { href: '/dashboard/suppliers', label: 'Supplier', icon: Truck, description: 'Data supplier untuk cabang yang Anda kelola.' },
+  ] },
+  { id: 'usaha', label: 'Usaha & Tim', items: [
+    { href: '/dashboard/users', label: 'Kelola User', icon: Users, description: 'Profil dan PIN kasir pada cabang yang Anda kelola.' },
+    { href: '/dashboard/schedule', label: 'Jadwal Staff', icon: CalendarDays, description: 'Atur siapa bertugas di setiap shift per minggu atau bulan; tampil di aplikasi kasir.' },
+  ] },
+  { id: 'sistem', label: 'Sistem', items: [
+    { href: '/dashboard/sync', label: 'Sinkronisasi', icon: RefreshCw, description: 'Status koneksi aplikasi kasir offline dengan database.' },
+  ] },
+]
+
 export const PLATFORM_NAV: NavGroup[] = [
   { id: 'ringkasan', label: 'Ringkasan', items: [
     { href: '/platform', label: 'Overview', icon: LayoutDashboard, description: 'Ringkasan akun Owner, cabang, dan status langganan platform.' },

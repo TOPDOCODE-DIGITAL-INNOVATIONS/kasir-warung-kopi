@@ -60,6 +60,7 @@ const input = ui.inputBare
 
 type Props = {
   businessId: string
+  isSupervisor?: boolean
   range: Range
   today: string
   shifts: Shift[]
@@ -87,6 +88,7 @@ const scheduleHref = (v: ViewMode, d: string) => `/dashboard/schedule?${new URLS
 
 export default function ScheduleClient({
   businessId,
+  isSupervisor = false,
   range,
   today,
   shifts,
@@ -482,8 +484,8 @@ export default function ScheduleClient({
           <EmptyState
             icon={Users}
             title="Belum ada pegawai"
-            description="Tambahkan pegawai di halaman Gaji Pegawai agar bisa dijadwalkan."
-            action={<Link href="/dashboard/payroll" className={ui.btnSecondary}>Buka Gaji Pegawai</Link>}
+            description={isSupervisor ? 'Hubungi Owner untuk menambahkan daftar pegawai pada cabang ini.' : 'Tambahkan pegawai di halaman Gaji Pegawai agar bisa dijadwalkan.'}
+            action={!isSupervisor ? <Link href="/dashboard/payroll" className={ui.btnSecondary}>Buka Gaji Pegawai</Link> : undefined}
           />
         ) : (
           <>
@@ -765,7 +767,7 @@ export default function ScheduleClient({
         description={`Proporsi hari terjadwal dari total ${days.length} hari pada rentang ini. Diperbarui langsung saat Anda menyusun draft.`}
       >
         {estimate.length === 0 ? (
-          <EmptyState icon={Users} title="Belum ada pegawai" description="Tambahkan pegawai di halaman Gaji Pegawai." />
+          <EmptyState icon={Users} title="Belum ada pegawai" description={isSupervisor ? 'Belum ada daftar pegawai pada cabang ini.' : 'Tambahkan pegawai di halaman Gaji Pegawai.'} />
         ) : (
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {estimate.map(({ employee, days: n, shifts: s }) => {
@@ -914,13 +916,18 @@ export default function ScheduleClient({
 
 function useSubmit(action: (form: FormData) => Promise<ScheduleActionResult>, prepare: (form: FormData) => void, onDone: (r: ScheduleActionResult) => void) {
   const [pending, setPending] = useState(false), [error, setError] = useState('')
-  async function submit(form: FormData) {
+  async function run(form: FormData) {
+    if (pending) return
     setPending(true); setError(''); prepare(form)
     try { const result = await action(form); if (result.success) onDone(result); else setError(result.message) }
     catch { setError('Permintaan belum berhasil. Silakan coba kembali.') }
     finally { setPending(false) }
   }
-  return { pending, error, submit }
+  function onSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    void run(new FormData(event.currentTarget))
+  }
+  return { pending, error, onSubmit }
 }
 
 function Footer({ pending, onClose, label, pendingLabel, danger = false }: { pending: boolean; onClose: () => void; label: string; pendingLabel: string; danger?: boolean }) {
@@ -1178,10 +1185,10 @@ function CellModal({
 }
 
 function ShiftModal({ businessId, shift, onClose, onDone }: { businessId: string; shift: Shift | null; onClose: () => void; onDone: (r: ScheduleActionResult) => void }) {
-  const { pending, error, submit } = useSubmit(saveShift, f => { f.set('business_id', businessId); f.set('id', shift?.id ?? '') }, onDone)
+  const { pending, error, onSubmit } = useSubmit(saveShift, f => { f.set('business_id', businessId); f.set('id', shift?.id ?? '') }, onDone)
   return (
     <AdminModal title={shift ? 'Ubah Shift' : 'Tambah Shift'} description="Cukup nama, misalnya Pagi, Siang, atau Malam." pending={pending} onClose={onClose}>
-      <form action={submit} className="space-y-4 p-5">
+      <form onSubmit={onSubmit} className="space-y-4 p-5">
         <fieldset disabled={pending}>
           <label htmlFor="shift-name" className="mb-1 block text-sm font-medium text-gray-700">Nama shift</label>
           <input id="shift-name" name="name" required maxLength={40} defaultValue={shift?.name ?? ''} className={input} />
@@ -1194,10 +1201,10 @@ function ShiftModal({ businessId, shift, onClose, onDone }: { businessId: string
 }
 
 function DeleteShiftModal({ businessId, shift, onClose, onDone }: { businessId: string; shift: Shift; onClose: () => void; onDone: (r: ScheduleActionResult) => void }) {
-  const { pending, error, submit } = useSubmit(deleteShift, f => { f.set('business_id', businessId); f.set('id', shift.id) }, onDone)
+  const { pending, error, onSubmit } = useSubmit(deleteShift, f => { f.set('business_id', businessId); f.set('id', shift.id) }, onDone)
   return (
     <AdminModal title="Hapus Shift" description="Seluruh jadwal pada shift ini ikut terhapus." pending={pending} onClose={onClose}>
-      <form action={submit} className="space-y-4 p-5">
+      <form onSubmit={onSubmit} className="space-y-4 p-5">
         <p className="text-sm text-gray-700">Hapus shift <strong>{shift.name}</strong> beserta semua penugasannya di semua tanggal?</p>
         <ErrorText error={error} />
         <Footer pending={pending} onClose={onClose} label="Hapus Shift" pendingLabel="Menghapus..." danger />

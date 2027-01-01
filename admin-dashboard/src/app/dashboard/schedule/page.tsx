@@ -8,7 +8,7 @@ type Search = { v?: string | string[]; d?: string | string[] }
 
 export default async function SchedulePage({ searchParams }: { searchParams: Promise<Search> }) {
   const sp = await searchParams
-  const { supabase, businessId, businesses } = await getBusinessContext()
+  const { supabase, businessId, businesses, isSupervisor } = await getBusinessContext()
   const scoped = businessId ?? EMPTY_BUSINESS_ID
   const today = dayKey(new Date())
   const range = resolveRange(sp.v, sp.d, today)
@@ -18,7 +18,9 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
   const [shiftRes, empRes, asgRes, prevAsgRes] = await Promise.all([
     supabase.from('schedule_shifts').select('id, name, sort_order, is_active').eq('business_id', scoped)
       .order('sort_order').order('created_at').limit(100),
-    supabase.from('employees').select('id, name, job_title, is_active').eq('business_id', scoped).order('name').limit(1000),
+    isSupervisor
+      ? supabase.rpc('schedule_branch_employees', { p_business: scoped })
+      : supabase.from('employees').select('id, name, job_title, is_active').eq('business_id', scoped).order('name').limit(1000),
     supabase.from('schedule_assignments').select('id, work_date, shift_id, employee_id, original_employee_id, change_reason')
       .eq('business_id', scoped).gte('work_date', range.from).lte('work_date', range.to).limit(5000),
     prevWeekFrom && prevWeekTo
@@ -45,6 +47,7 @@ export default async function SchedulePage({ searchParams }: { searchParams: Pro
       <ScheduleClient
         key={`${businessId ?? 'none'}-${range.mode}-${range.anchor}`}
         businessId={businessId ?? ''}
+        isSupervisor={isSupervisor}
         range={range}
         today={today}
         shifts={(shiftRes.data ?? []) as Shift[]}

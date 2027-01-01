@@ -22,10 +22,11 @@ const tabs = [
   { id: 'events', label: 'Aktivitas Stok & Produk' },
 ] as const
 
-export default function ProductHistoryModal({ product, onClose, onRefresh }: { product: ProductRow; onClose: () => void; onRefresh: () => void }) {
+export default function ProductHistoryModal({ product, isSupervisor = false, onClose, onRefresh }: { product: ProductRow; isSupervisor?: boolean; onClose: () => void; onRefresh: () => void }) {
+  const visibleTabs = isSupervisor ? tabs.filter(t => t.id !== 'purchases') : tabs
   const [range, setRange] = useState(defaultHistoryRange)
   const [draft, setDraft] = useState(range), [filterError, setFilterError] = useState('')
-  const [tab, setTab] = useState<HistoryRequest['tab']>('purchases')
+  const [tab, setTab] = useState<HistoryRequest['tab']>(isSupervisor ? 'adjustments' : 'purchases')
   const [sort, setSort] = useState<'newest' | 'cheapest'>('newest'), [distinct, setDistinct] = useState(false)
   const [cache, setCache] = useState<Record<string, HistoryData>>({})
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null)
@@ -77,12 +78,12 @@ export default function ProductHistoryModal({ product, onClose, onRefresh }: { p
   return <Modal title="Riwayat Produk" description={`${product.name} · ${product.businessName}`} wide="history" pending={pending} onClose={onClose}
     footer={<div className="flex flex-wrap justify-end gap-3"><button type="button" disabled={pending || loading} onClick={() => run(syncProductToPos)} aria-busy={operation === 'sync'} className={`${secondary} inline-flex items-center gap-2`}>{operation === 'sync' && <LoadingSpinner label="Mengirim ke kasir..." />}{operation === 'sync' ? 'Mengirim...' : 'Kirim Ulang ke Kasir'}</button><button type="button" disabled={pending} onClick={onClose} className={primary}>Tutup</button></div>}>
     <div className="space-y-4 p-5">
-      <div><p className="mb-2 text-xs text-gray-500">Ringkasan seluruh riwayat</p>
+      {!isSupervisor && <div><p className="mb-2 text-xs text-gray-500">Ringkasan seluruh riwayat</p>
         <div className="grid grid-cols-2 gap-3 break-words text-sm">
           <div className="rounded-lg bg-blue-50 p-3"><p className="text-gray-500">Penjualan selesai</p><p className="mt-1 font-semibold">{quantity(product.soldQuantity)} {unit}</p><p>{rupiah(product.soldAmount)}</p></div>
           <div className="rounded-lg bg-green-50 p-3"><p className="text-gray-500">Pembelian tercatat</p><p className="mt-1 font-semibold">{quantity(product.boughtQuantity)} {unit}</p><p>{rupiah(product.boughtAmount)}</p></div>
         </div>
-      </div>
+      </div>}
       <form onSubmit={applyFilter} className="space-y-2 rounded-lg border border-gray-200 bg-gray-50 p-3">
         <div className="grid grid-cols-2 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <label className="min-w-0 text-xs font-medium text-gray-700">Tanggal mulai<input aria-label="Tanggal mulai riwayat" type="date" required value={draft.start} disabled={pending} onChange={e => setDraft({ ...draft, start: e.target.value })} className={`${input} mt-1 min-w-0 text-xs sm:text-sm`} /></label>
@@ -94,11 +95,11 @@ export default function ProductHistoryModal({ product, onClose, onRefresh }: { p
       </form>
       {actionError && <p role="alert" className="rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-700">{actionError}</p>}
       {message && <p role="status" className="rounded-xl border border-emerald-100 bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
-      {product.pendingOperation && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/70 bg-amber-50 p-3 text-sm text-amber-800"><p>Ada pembelian yang perlu diselesaikan.</p><button type="button" disabled={pending} onClick={() => run(completeProductPurchase, product.pendingOperation!)} className={secondary}>{operation === product.pendingOperation && <LoadingSpinner className="mr-2" />}Selesaikan Pembelian</button></div>}
+      {!isSupervisor && product.pendingOperation && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200/70 bg-amber-50 p-3 text-sm text-amber-800"><p>Ada pembelian yang perlu diselesaikan.</p><button type="button" disabled={pending} onClick={() => run(completeProductPurchase, product.pendingOperation!)} className={secondary}>{operation === product.pendingOperation && <LoadingSpinner className="mr-2" />}Selesaikan Pembelian</button></div>}
       <div role="tablist" aria-label="Jenis riwayat produk" className="flex gap-1 overflow-x-auto border-b border-gray-200">
-        {tabs.map((t, index) => <button key={t.id} type="button" role="tab" id={`history-tab-${t.id}`} aria-controls="history-panel" aria-selected={tab === t.id} tabIndex={tab === t.id ? 0 : -1} disabled={pending}
+        {visibleTabs.map((t, index) => <button key={t.id} type="button" role="tab" id={`history-tab-${t.id}`} aria-controls="history-panel" aria-selected={tab === t.id} tabIndex={tab === t.id ? 0 : -1} disabled={pending}
           onClick={() => setTab(t.id)} onKeyDown={event => {
-            const next = event.key === 'ArrowRight' ? tabs[(index + 1) % tabs.length] : event.key === 'ArrowLeft' ? tabs[(index + tabs.length - 1) % tabs.length] : event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs[tabs.length - 1] : null
+            const next = event.key === 'ArrowRight' ? visibleTabs[(index + 1) % visibleTabs.length] : event.key === 'ArrowLeft' ? visibleTabs[(index + visibleTabs.length - 1) % visibleTabs.length] : event.key === 'Home' ? visibleTabs[0] : event.key === 'End' ? visibleTabs[visibleTabs.length - 1] : null
             if (next) { event.preventDefault(); setTab(next.id); document.getElementById(`history-tab-${next.id}`)?.focus() }
           }} className={`shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-left text-sm font-medium disabled:opacity-50 ${tab === t.id ? 'border-blue-600 text-blue-600' : 'border-transparent text-gray-500 hover:text-gray-900'}`}>{t.label}</button>)}
       </div>

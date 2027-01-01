@@ -184,7 +184,8 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'Key server untuk backup belum dikonfigurasi.' }, { status: 503 })
   }
 
-  const { businessId } = await getBusinessContext()
+  const { businessId, account } = await getBusinessContext()
+  if (account.role !== 'owner') return NextResponse.json({ error: 'Hanya akun Owner yang dapat mengunduh backup.' }, { status: 403 })
   if (!businessId) return NextResponse.json({ error: 'Buat cabang terlebih dahulu.' }, { status: 404 })
   if (filters.businessId && filters.businessId !== businessId) {
     return NextResponse.json({ error: 'Cabang aktif sudah berubah. Muat ulang halaman sebelum mengunduh backup.' }, { status: 409 })

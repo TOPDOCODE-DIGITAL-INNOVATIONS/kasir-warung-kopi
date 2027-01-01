@@ -256,6 +256,8 @@ export async function test() {
     'sync_events.sql',
     'platform_tester_access.sql',
     'payroll_salary.sql',
+    'staff_schedule.sql',
+    'supervisor_role.sql',
   ]
 
   const platformMigration = fs

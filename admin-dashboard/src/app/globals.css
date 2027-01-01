@@ -1,66 +1,68 @@
 @import "tailwindcss";
 
 /*
- * Design system KasirKu — "espresso & champagne".
- * Palet `blue` dipetakan ke aksen champagne-bronze dan `gray` ke netral hangat (stone),
- * sehingga seluruh halaman yang sudah memakai kelas blue/gray ikut tampil konsisten.
+ * Design system KasirKu — Warm Alabaster, Espresso Ink & Roasted Amber.
+ * Satu sistem material terpadu untuk halaman publik, auth, Overview, dan semua halaman operasional.
  */
 @theme {
   --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   --font-display: var(--font-fraunces), ui-serif, Georgia, "Times New Roman", serif;
 
-  --color-blue-50: #fbf8f1;
-  --color-blue-100: #f4ecda;
-  --color-blue-200: #e8d8b3;
-  --color-blue-300: #d9bf88;
-  --color-blue-400: #c7a25f;
-  --color-blue-500: #b0883f;
-  --color-blue-600: #8a6a30;
-  --color-blue-700: #715627;
-  --color-blue-800: #5a4421;
-  --color-blue-900: #46351c;
-  --color-blue-950: #271d0f;
+  /* Aksen roasted amber / bronze (dipetakan ke kelas blue-* agar konsisten di seluruh app) */
+  --color-blue-50: #faf5ee;
+  --color-blue-100: #f2e7d5;
+  --color-blue-200: #e3cda9;
+  --color-blue-300: #cfa972;
+  --color-blue-400: #b58345;
+  --color-blue-500: #9a6930;
+  --color-blue-600: #855829;
+  --color-blue-700: #6c4620;
+  --color-blue-800: #56371a;
+  --color-blue-900: #422a14;
+  --color-blue-950: #26170b;
 
-  --color-gray-50: #faf9f7;
-  --color-gray-100: #f4f2ee;
-  --color-gray-200: #e8e4dd;
-  --color-gray-300: #d7d1c8;
-  --color-gray-400: #a8a096;
-  --color-gray-500: #7a7268;
-  --color-gray-600: #5a534b;
-  --color-gray-700: #443e37;
-  --color-gray-800: #2b2621;
-  --color-gray-900: #1c1814;
-  --color-gray-950: #110e0b;
+  /* Netral batu hangat (stone) dengan kontras baca tinggi */
+  --color-gray-50: #faf8f5;
+  --color-gray-100: #f2efe9;
+  --color-gray-200: #e6e0d6;
+  --color-gray-300: #d5cdc0;
+  --color-gray-400: #a0978b;
+  --color-gray-500: #71685e;
+  --color-gray-600: #544d45;
+  --color-gray-700: #3d3731;
+  --color-gray-800: #27221d;
+  --color-gray-900: #181411;
+  --color-gray-950: #0f0c0a;
 
+  /* Permukaan utama & sidebar espresso */
   --color-canvas: #f6f3ee;
-  --color-espresso-700: #2a231c;
-  --color-espresso-800: #1f1a15;
-  --color-espresso-900: #16120e;
-  --color-champagne: #d9bf88;
+  --color-espresso-700: #29221c;
+  --color-espresso-800: #1e1915;
+  --color-espresso-900: #16120f;
+  --color-champagne: #d7bc8a;
 
-  /* Gaya "editorial data" (Overview & Rekap Keuangan): netral dingin, warna hanya untuk status. */
-  --color-paper: #fafafa;
-  --color-line: #e4e4e7;
-  --color-line-soft: #f4f4f5;
-  --color-ink: #18181b;
-  --color-ink-2: #52525b;
-  --color-muted: #71717a;
-  --color-bar: #a1a1aa;
-  --color-positive: #16a34a;
-  /* Teks hijau kecil memakai shade lebih gelap agar kontras ≥4.5:1 di atas putih. */
+  /* Token data editorial (disatukan ke material hangat yang sama) */
+  --color-paper: #faf8f5;
+  --color-line: #e6e0d6;
+  --color-line-soft: #f1ede6;
+  --color-ink: #181411;
+  --color-ink-2: #544d45;
+  --color-muted: #71685e;
+  --color-bar: #c9bfb0;
+  --color-positive: #15803d;
   --color-positive-text: #15803d;
-  --color-negative: #dc2626;
+  --color-negative: #c92a2a;
 
-  --shadow-sm: 0 1px 2px rgb(28 24 20 / 0.04), 0 6px 20px -12px rgb(28 24 20 / 0.10);
-  --shadow-md: 0 2px 4px rgb(28 24 20 / 0.04), 0 12px 32px -16px rgb(28 24 20 / 0.16);
-  --shadow-lg: 0 4px 8px rgb(28 24 20 / 0.05), 0 24px 48px -20px rgb(28 24 20 / 0.22);
-  --shadow-xl: 0 8px 16px rgb(28 24 20 / 0.06), 0 32px 64px -24px rgb(28 24 20 / 0.28);
+  /* Bayangan tipis berbasis garis — tanpa kabut berlebih */
+  --shadow-sm: 0 1px 2px rgb(24 20 17 / 0.04);
+  --shadow-md: 0 2px 6px rgb(24 20 17 / 0.05), 0 8px 20px -14px rgb(24 20 17 / 0.14);
+  --shadow-lg: 0 4px 12px rgb(24 20 17 / 0.06), 0 18px 36px -18px rgb(24 20 17 / 0.18);
+  --shadow-xl: 0 8px 24px rgb(24 20 17 / 0.08), 0 24px 48px -20px rgb(24 20 17 / 0.22);
 
-  --animate-tooltip-in: tooltip-in 140ms ease-out;
+  --animate-tooltip-in: tooltip-in 120ms ease-out;
   @keyframes tooltip-in {
-    from { opacity: 0; scale: 0.96; }
-    to { opacity: 1; scale: 1; }
+    from { opacity: 0; translate: 0 2px; }
+    to { opacity: 1; translate: 0 0; }
   }
 }
 
@@ -68,13 +70,13 @@
   body {
     font-family: var(--font-sans);
     font-feature-settings: "cv11", "ss01";
+    color: var(--color-ink);
   }
-  /* Judul halaman memakai huruf display bergaya serif agar terasa premium. */
+  /* Dashboard memakai sans yang tajam & efisien; serif hanya untuk wordmark / hero publik */
   main h1 {
-    font-family: var(--font-display);
+    font-family: var(--font-sans);
     font-weight: 600;
-    letter-spacing: -0.015em;
-    font-variation-settings: "opsz" 72;
+    letter-spacing: -0.022em;
   }
   ::selection { background: var(--color-blue-200); color: var(--color-gray-900); }
   dialog::backdrop { backdrop-filter: blur(2px); }

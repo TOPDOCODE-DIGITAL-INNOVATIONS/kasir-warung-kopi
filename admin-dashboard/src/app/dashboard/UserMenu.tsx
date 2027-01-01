@@ -9,7 +9,7 @@ export default function UserMenu({ name, email, roleLabel }: { name: string; ema
   const trigger = useRef<HTMLElement>(null)
   const [signingOut, setSigningOut] = useState(false)
   const initials = name.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('').toLocaleUpperCase('id-ID')
-  const avatar = 'flex shrink-0 items-center justify-center rounded-full bg-linear-to-br from-espresso-700 to-espresso-900 font-semibold tracking-wide text-champagne ring-1 ring-champagne/30'
+  const avatar = 'flex shrink-0 items-center justify-center rounded-lg bg-espresso-900 font-semibold tracking-wide text-champagne'
 
   useEffect(() => {
     const outside = (event: PointerEvent) => {
@@ -33,25 +33,25 @@ export default function UserMenu({ name, email, roleLabel }: { name: string; ema
     if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
   }}>
     <summary ref={trigger} aria-label={`Menu akun ${name}`} title={name}
-      className="flex cursor-pointer list-none items-center gap-2.5 rounded-full p-0.5 transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 lg:pr-3 [&::-webkit-details-marker]:hidden">
-      <span aria-hidden="true" className={`${avatar} h-9 w-9 text-xs`}>{initials}</span>
+      className="flex cursor-pointer list-none items-center gap-2 rounded-lg p-1 transition-colors hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 lg:pr-2.5 [&::-webkit-details-marker]:hidden">
+      <span aria-hidden="true" className={`${avatar} h-8 w-8 text-[11px]`}>{initials}</span>
       <span aria-hidden="true" className="hidden min-w-0 max-w-36 leading-tight lg:block">
         <span className="block truncate text-[13px] font-semibold text-gray-900">{name}</span>
         <span className="block truncate text-[11px] text-gray-500">{roleLabel}</span>
       </span>
     </summary>
-    <div className="absolute right-0 top-[calc(100%+8px)] z-50 max-h-[calc(100dvh-5rem)] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-y-contain rounded-2xl border border-gray-200 bg-white shadow-xl">
+    <div className="absolute right-0 top-[calc(100%+6px)] z-50 max-h-[calc(100dvh-5rem)] w-64 max-w-[calc(100vw-2rem)] overflow-y-auto overscroll-y-contain rounded-xl border border-gray-200 bg-white shadow-lg">
       <div className="flex items-center gap-3 border-b border-gray-100 px-4 py-3">
-        <span aria-hidden="true" className={`${avatar} h-10 w-10 text-sm`}>{initials}</span>
+        <span aria-hidden="true" className={`${avatar} h-9 w-9 text-xs`}>{initials}</span>
         <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-gray-800" title={name}>{name}</p>
-          <p className="truncate text-xs text-gray-400" title={email}>{email}</p>
-          <p className="mt-1 text-xs text-gray-500">{roleLabel}</p>
+          <p className="truncate text-sm font-semibold text-gray-900" title={name}>{name}</p>
+          <p className="truncate text-xs text-gray-500" title={email}>{email}</p>
+          <p className="mt-0.5 text-[11px] font-medium text-blue-700">{roleLabel}</p>
         </div>
       </div>
       <form action="/auth/signout" method="post" className="p-1.5" onSubmit={() => setSigningOut(true)}>
-        <button type="submit" disabled={signingOut} aria-busy={signingOut} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm text-gray-600 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-50">
-          {signingOut ? <LoadingSpinner label="Keluar dari akun..." /> : <LogOut aria-hidden="true" className="h-[18px] w-[18px]" />} {signingOut ? 'Keluar...' : 'Keluar'}
+        <button type="submit" disabled={signingOut} aria-busy={signingOut} className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-sm font-medium text-gray-700 transition-colors hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-50">
+          {signingOut ? <LoadingSpinner label="Keluar dari akun..." /> : <LogOut aria-hidden="true" className="h-4 w-4 text-gray-500" />} {signingOut ? 'Keluar...' : 'Keluar'}
         </button>
       </form>
     </div>

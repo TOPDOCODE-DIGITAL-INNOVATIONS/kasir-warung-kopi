@@ -301,3 +301,86 @@ test('a partial or corrupted branch config is never overwritten from the dashboa
   assert.equal(result.success, false)
   assert.deepEqual(plain(f.branch.pos_config), { cashiers: 'broken' })
 })
+
+test('supervisor platform role routes only to operational paths and blocks private financial pages', () => {
+  const supUser = { app_metadata: { platform_role: 'supervisor', account_status: 'active' } }
+  assert.deepEqual(plain(account.platformAccount(supUser)), { role: 'supervisor', status: 'active' })
+  assert.equal(account.platformRoleLabel('supervisor'), 'Supervisor')
+  assert.equal(account.platformLandingPath(supUser), '/dashboard/products')
+
+  for (const allowed of ['/dashboard/products', '/dashboard/suppliers', '/dashboard/users', '/dashboard/schedule', '/dashboard/sync']) {
+    assert.equal(account.isSupervisorAllowedPath(allowed), true, `expected ${allowed} allowed`)
+  }
+  for (const blocked of ['/dashboard', '/dashboard/transactions', '/dashboard/recap', '/dashboard/expenses', '/dashboard/capital', '/dashboard/manual', '/dashboard/payroll', '/dashboard/businesses', '/dashboard/billing', '/platform']) {
+    assert.equal(account.isSupervisorAllowedPath(blocked), false, `expected ${blocked} blocked`)
+  }
+})
+
+test('supervisor can manage POS Kasir/Supervisor profiles via RPC but cannot create, edit, or delete POS Owner', async () => {
+  const original = {
+    products: [],
+    categories: [{ id: 'all' }],
+    cashiers: [
+      { id: 'owner-profile', name: 'Bos', role: 'Owner', pinHash: 'h1', pinSalt: 's1' },
+      { id: 'kasir-1', name: 'Budi', role: 'Kasir', pinHash: 'h2', pinSalt: 's2' },
+    ],
+    settings: { storeName: 'Kedai A' },
+  }
+  const branch = { id: branchId, name: 'Kedai A', owner_id: 'owner-account', pos_config: structuredClone(original), pos_config_updated_at: version }
+  const db = {
+    async rpc(name, args) {
+      if (name === 'accessible_businesses') {
+        return { data: [{ id: branch.id, name: branch.name, owner_id: branch.owner_id, pos_config: structuredClone(branch.pos_config), pos_config_updated_at: branch.pos_config_updated_at }], error: null }
+      }
+      if (name === 'update_branch_pos_config') {
+        if (args.p_business !== branch.id) return { data: false, error: null }
+        if (args.p_expected_version !== branch.pos_config_updated_at) return { data: false, error: null }
+        branch.pos_config = structuredClone(args.p_config)
+        branch.pos_config_updated_at = args.p_updated_at
+        return { data: true, error: null }
+      }
+      throw new Error(`Unexpected RPC ${name}`)
+    },
+  }
+  const actions = load('src/app/dashboard/users/actions.ts', {
+    'next/cache': { revalidatePath() {} },
+    '@/utils/supabase/server': { createClient: async () => db },
+    '@/lib/business-context': {
+      getBusinessContext: async () => ({
+        supabase: db,
+        user: { id: 'supervisor-account' },
+        ownerId: 'owner-account',
+        isSupervisor: true,
+        businessId: branchId,
+        businesses: [{ id: branchId, name: branch.name, ownerId: 'owner-account' }],
+      }),
+    },
+    '@/lib/billing/owner-billing': { READ_ONLY_MESSAGE: 'Hanya-baca', getCurrentOwnerAccess: async () => ({ access: { readOnly: false } }) },
+  })
+
+  // Blocked: create POS Owner
+  assert.equal((await actions.addCashier(form({ role: 'Owner' }))).success, false)
+  // Blocked: edit existing POS Owner
+  assert.equal((await actions.updateCashier(form({ cashier_id: 'owner-profile', name: 'Hacked', role: 'Kasir', pin: '', pin_confirmation: '' }))).success, false)
+  // Blocked: promote existing Kasir to Owner
+  assert.equal((await actions.updateCashier(form({ cashier_id: 'kasir-1', name: 'Budi', role: 'Owner', pin: '', pin_confirmation: '' }))).success, false)
+  // Blocked: delete existing POS Owner
+  assert.equal((await actions.deleteCashier(form({ cashier_id: 'owner-profile' }))).success, false)
+
+  // Allowed: add Kasir
+  const added = await actions.addCashier(form({ name: 'Siti', role: 'Kasir' }))
+  assert.equal(added.success, true, added.message)
+  assert.equal(branch.pos_config.cashiers.length, 3)
+
+  // Allowed: update Kasir to Supervisor
+  const updated = await actions.updateCashier(form({
+    cashier_id: 'kasir-1',
+    config_version: branch.pos_config_updated_at,
+    name: 'Budi Santoso',
+    role: 'Supervisor',
+    pin: '',
+    pin_confirmation: '',
+  }))
+  assert.equal(updated.success, true, updated.message)
+  assert.equal(branch.pos_config.cashiers.find(c => c.id === 'kasir-1').role, 'Supervisor')
+})

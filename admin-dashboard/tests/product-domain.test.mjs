@@ -74,3 +74,30 @@ test('sales totals use historical item amounts, exclude cancellations and separa
   assert.equal(totals.get('a:p-1').amount, 2000.3)
   assert.equal(totals.get('b:p-1').amount, 5000)
 })
+
+test('typed quantities accept a decimal comma and refuse ambiguous thousand separators', () => {
+  assert.equal(d.normalizeQuantity(' 1,5 '), '1.5')
+  assert.equal(d.normalizeQuantity('0.125'), '0.125')
+  assert.equal(d.normalizeQuantity('1500'), '1500')
+  assert.throws(() => d.normalizeQuantity('1.500'), /titik/)
+  assert.throws(() => d.normalizeQuantity('12.000'), /titik/)
+})
+test('stepper never goes below zero and keeps decimals exact', () => {
+  assert.equal(d.stepQuantity('', 1), '1')
+  assert.equal(d.stepQuantity('1,1', 1), '2,1')
+  assert.equal(d.stepQuantity('0,5', -1), '0')
+  assert.equal(d.stepQuantity('abc', 1), '1')
+})
+test('stock status labels', () => {
+  assert.equal(d.stockStatus(-1, 5), 'untracked')
+  assert.equal(d.stockStatus(0, 0), 'out')
+  assert.equal(d.stockStatus(5, 5), 'low')
+  assert.equal(d.stockStatus(6, 5), 'ok')
+})
+test('saved opname drafts are dropped when the product changed or is gone', () => {
+  const products = [{ inventoryId: 'a', version: 'v2' }, { inventoryId: 'b', version: 'v1' }]
+  const saved = JSON.stringify({ a: { quantity: '3', version: 'v1' }, b: { quantity: '0', version: 'v1' }, x: { quantity: '1', version: 'v1' } })
+  assert.deepEqual({ ...d.restoreCounts(saved, products) }, { b: '0' })
+  assert.deepEqual({ ...d.restoreCounts('rusak{', products) }, {})
+  assert.deepEqual({ ...d.restoreCounts(null, products) }, {})
+})
