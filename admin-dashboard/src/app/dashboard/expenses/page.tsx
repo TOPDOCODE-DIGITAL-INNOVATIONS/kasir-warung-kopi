@@ -5,7 +5,7 @@ import { Badge, EmptyState, Notice, Panel, StatCard, ui } from '@/components/ui'
 import { getBusinessContext, EMPTY_BUSINESS_ID } from '@/lib/business-context'
 import { rupiah, formatDateTime } from '@/lib/format'
 import { anchorDate, formatRange } from '@/lib/book-period'
-import { resolvePeriod, fetchAll } from '@/lib/report-period'
+import { resolvePeriod, parsePeriodParam, fetchAll } from '@/lib/report-period'
 import PeriodSelect from '../PeriodSelect'
 import ExpenseEntry from './ExpenseEntry'
 import ExpenseActions from './ExpenseActions'
@@ -48,14 +48,12 @@ export default async function ExpensesPage({
   const { supabase, businessId, businesses: ownedBusinesses } = await getBusinessContext()
   const businesses = ownedBusinesses.filter(b => b.id === businessId)
   const scopedBusinessId = businessId ?? EMPTY_BUSINESS_ID
-  const { start, end, options } = await resolvePeriod(supabase, scopedBusinessId, businesses, sp.p)
-
-  const res = await fetchAll<Exp>((from, to) => {
+  const fetchExpenses = (s: string, e: string) => fetchAll<Exp>((from, to) => {
     let q = supabase
       .from('expenses')
       .select('id, scope, date, category, amount, note, from_drawer, created_by, created_at, product_name, quantity, unit_label, entry_group_id, supplier_name, synced_at, purchase_line_id, salary_payment_id, shift_id, businesses(name)')
-      .gte('date', start.slice(0, 7))
-      .lte('date', end)
+      .gte('date', s.slice(0, 7))
+      .lte('date', e)
       .order('date', { ascending: false })
       .order('created_at', { ascending: false })
       .order('id')
@@ -63,6 +61,10 @@ export default async function ExpensesPage({
     q = q.eq('business_id', scopedBusinessId)
     return q
   })
+  const explicit = parsePeriodParam(sp.p)
+  const [{ start, end, options }, res] = explicit
+    ? await Promise.all([resolvePeriod(supabase, scopedBusinessId, businesses, sp.p), fetchExpenses(explicit.start, explicit.end)])
+    : await resolvePeriod(supabase, scopedBusinessId, businesses, sp.p).then(async period => [period, await fetchExpenses(period.start, period.end)] as const)
   const inPeriod = res.data.filter((e) => {
     const a = anchorDate(e.date)
     return a >= start && a <= end

@@ -3,9 +3,27 @@ import { bookPeriod, formatRange, type BookRule } from './book-period'
 import { dayKey } from './format'
 
 export type PeriodOption = { value: string; label: string }
-export type ResolvedPeriod = { start: string; end: string; options: PeriodOption[] }
+export type RecapSummaryRow = {
+  start_date: string
+  end_date: string
+  sales_pos?: number | string
+  sales_manual?: number | string
+}
+export type ResolvedPeriod = {
+  start: string
+  end: string
+  options: PeriodOption[]
+  recapRows: RecapSummaryRow[]
+  recapError: string | null
+}
 
 const isDate = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s)
+
+/** Baca rentang ?p=YYYY-MM-DD_YYYY-MM-DD tanpa perlu menunggu query periode terlebih dahulu. */
+export function parsePeriodParam(p: string | undefined): { start: string; end: string } | null {
+  const [s, e] = (p ?? '').split('_')
+  return s && e && isDate(s) && isDate(e) && s <= e ? { start: s, end: e } : null
+}
 
 /**
  * Pilihan periode buku untuk halaman laporan: periode berjalan + periode yang punya data
@@ -19,13 +37,14 @@ export async function resolvePeriod(
 ): Promise<ResolvedPeriod> {
   let rulesQuery = supabase.from('book_period_rules').select('business_id, start_day, effective_from')
   if (businessId) rulesQuery = rulesQuery.eq('business_id', businessId)
-  const [{ data: rules }, { data: recap }] = await Promise.all([
+  const [{ data: rules }, { data: recap, error: recapErr }] = await Promise.all([
     rulesQuery,
     supabase.rpc('book_recap', { p_business: businessId, p_limit: 36 }),
   ])
   const ruleBiz = businessId ?? businesses[0]?.id
   const myRules = ((rules ?? []) as (BookRule & { business_id: string })[]).filter((r) => r.business_id === ruleBiz)
   const current = bookPeriod(myRules, dayKey(new Date()))
+  const recapRows = (recap ?? []) as RecapSummaryRow[]
 
   const seen = new Set<string>()
   const options: PeriodOption[] = []
@@ -36,15 +55,17 @@ export async function resolvePeriod(
     options.push({ value, label: formatRange(start, end) + suffix })
   }
   add(current.start, current.end, ' (berjalan)')
-  for (const r of (recap ?? []) as { start_date: string; end_date: string }[]) add(r.start_date, r.end_date)
+  for (const r of recapRows) add(r.start_date, r.end_date)
   options.sort((a, b) => b.value.localeCompare(a.value))
 
-  const [s, e] = (p ?? '').split('_')
-  if (s && e && isDate(s) && isDate(e) && s <= e) {
-    if (!seen.has(`${s}_${e}`)) options.unshift({ value: `${s}_${e}`, label: formatRange(s, e) })
-    return { start: s, end: e, options }
+  const explicit = parsePeriodParam(p)
+  if (explicit) {
+    if (!seen.has(`${explicit.start}_${explicit.end}`)) {
+      options.unshift({ value: `${explicit.start}_${explicit.end}`, label: formatRange(explicit.start, explicit.end) })
+    }
+    return { start: explicit.start, end: explicit.end, options, recapRows, recapError: recapErr?.message ?? null }
   }
-  return { start: current.start, end: current.end, options }
+  return { start: current.start, end: current.end, options, recapRows, recapError: recapErr?.message ?? null }
 }
 
 export function nextDay(d: string): string {

@@ -2,7 +2,7 @@
 
 import { assertWritable } from '@/lib/billing/owner-billing'
 
-import { getBusinessContext, requireBusinessContext, setBusinessCookie, EMPTY_BUSINESS_ID } from '@/lib/business-context'
+import { getBusinessContext, requireBusinessContext, setBusinessCookie, invalidateBusinessCache, EMPTY_BUSINESS_ID } from '@/lib/business-context'
 import { revalidatePath } from 'next/cache'
 
 export async function getBusinesses() {
@@ -29,23 +29,26 @@ export async function addBusiness(formData: FormData) {
   const { supabase, user } = await getBusinessContext()
   const { data, error } = await supabase.from('businesses').insert({ ...readForm(formData), owner_id: user.id }).select('id').single()
   if (error) throw new Error(error.message)
+  invalidateBusinessCache(user.id)
   await setBusinessCookie(data.id)
   revalidatePath('/dashboard', 'layout')
 }
 
 export async function updateBusiness(id: string, formData: FormData) {
   await assertWritable()
-  const { supabase } = await requireBusinessContext(id)
+  const { supabase, user } = await requireBusinessContext(id)
   const { error } = await supabase.from('businesses').update(readForm(formData)).eq('id', id)
   if (error) throw new Error(error.message)
+  invalidateBusinessCache(user.id)
   revalidatePath('/dashboard', 'layout')
 }
 
 export async function deleteBusiness(id: string) {
   await assertWritable()
-  const { supabase } = await requireBusinessContext(id)
+  const { supabase, user } = await requireBusinessContext(id)
   const { error } = await supabase.from('businesses').delete().eq('id', id)
   if (error) throw new Error(error.message)
+  invalidateBusinessCache(user.id)
   revalidatePath('/dashboard', 'layout')
 }
 

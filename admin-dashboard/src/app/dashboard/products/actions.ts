@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
 import { unstable_rethrow } from 'next/navigation'
 import { createClient } from '@/utils/supabase/server'
-import { getBusinessContext, requireBusinessContext, EMPTY_BUSINESS_ID } from '@/lib/business-context'
+import { getBusinessContext, requireBusinessContext } from '@/lib/business-context'
 import { amount, events, isRow, metadata, number, productForPos, summarizeSales, uuid, withEvent, type Row } from './domain'
 import type { ActionResult, HistoryData, HistoryRequest, ProductPageData, StockEvent } from './types'
 import { productImagePath, PRODUCT_IMAGE_BUCKET } from './image'
@@ -84,15 +84,14 @@ export async function getProductsPage(requestedBusinessId: string | null): Promi
   const { supabase: db, user, businessId } = await getBusinessContext()
   if (requestedBusinessId && requestedBusinessId !== businessId) throw new Error('Cabang tidak sesuai dengan cabang aktif.')
   const owner = user.id
-  const [businesses, units] = await Promise.all([
-    rows((a, z) => db.from('businesses').select('id,name,categories:pos_config->categories').eq('owner_id', owner).eq('id', businessId ?? EMPTY_BUSINESS_ID).order('id').range(a, z)),
+  if (!businessId) {
+    const units = await rows((a, z) => db.from('units').select('id,name,code').order('id').range(a, z))
+    return { businesses: [], units: units.map(u => ({ id: String(u.id), code: String(u.code), name: String(u.name) })), products: [], suppliers: [], itemUnits: [], invalidBusiness: false }
+  }
+  const branchIds = [businessId]
+  const [businesses, units, products, transactions, purchaseLines, suppliers, itemUnits, recipes, nominalExpenses] = await Promise.all([
+    rows((a, z) => db.from('businesses').select('id,name,categories:pos_config->categories').eq('owner_id', owner).eq('id', businessId).order('id').range(a, z)),
     rows((a, z) => db.from('units').select('id,name,code').order('id').range(a, z)),
-  ])
-  const branches = businesses.map(b => ({ id: String(b.id), name: String(b.name), categories: Array.isArray(b.categories) ? b.categories.filter(isRow).map(c => ({ id: String(c.id), name: String(c.name) })) : [] }))
-  const result: ProductPageData = { businesses: branches, units: units.map(u => ({ id: String(u.id), code: String(u.code), name: String(u.name) })), products: [], suppliers: [], itemUnits: [], invalidBusiness: !!businessId && !branches.some(b => b.id === businessId) }
-  if (!branches.length || result.invalidBusiness) return result
-  const branchIds = businessId ? [businessId] : branches.map(b => b.id)
-  const [products, transactions, purchaseLines, suppliers, itemUnits, recipes, nominalExpenses] = await Promise.all([
     rows((a, z) => db.from('products').select(productColumns).eq('owner_id', owner).eq('is_active', true).in('business_id', branchIds).order('business_id').order('id').range(a, z)),
     rows((a, z) => db.from('transactions').select('business_id,id,items').eq('status', 'completed').in('business_id', branchIds).order('business_id').order('id').range(a, z)),
     rows((a, z) => db.from('purchase_lines').select('id,product_id,quantity_base,line_total,purchases!inner(status)').eq('owner_id', owner).eq('purchases.status', 'posted').in('business_id', branchIds).order('id').range(a, z)),
@@ -101,6 +100,9 @@ export async function getProductsPage(requestedBusinessId: string | null): Promi
     rows((a, z) => db.from('recipes').select('id,product_id').eq('owner_id', owner).eq('status', 'active').in('business_id', branchIds).order('id').range(a, z)),
     rows((a, z) => db.from('expenses').select('id,product_id,amount').in('business_id', branchIds).not('product_id', 'is', null).is('purchase_line_id', null).order('business_id').order('id').range(a, z)),
   ])
+  const branches = businesses.map(b => ({ id: String(b.id), name: String(b.name), categories: Array.isArray(b.categories) ? b.categories.filter(isRow).map(c => ({ id: String(c.id), name: String(c.name) })) : [] }))
+  const result: ProductPageData = { businesses: branches, units: units.map(u => ({ id: String(u.id), code: String(u.code), name: String(u.name) })), products: [], suppliers: [], itemUnits: [], invalidBusiness: !branches.some(b => b.id === businessId) }
+  if (!branches.length || result.invalidBusiness) return result
   const sold = summarizeSales(transactions)
   const bought = new Map<string, { quantity: number; amount: number }>()
   for (const row of purchaseLines) {

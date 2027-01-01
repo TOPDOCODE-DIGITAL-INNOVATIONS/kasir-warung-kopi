@@ -3,7 +3,7 @@ import { EdCard, EdHeader, MetricStrip, ShareBar, ed } from '@/components/editor
 import { getBusinessContext, EMPTY_BUSINESS_ID } from '@/lib/business-context'
 import { rupiah, dayKey, PAYMENT_LABELS } from '@/lib/format'
 import { anchorDate, formatRange } from '@/lib/book-period'
-import { resolvePeriod, nextDay, daysBetween, fetchAll } from '@/lib/report-period'
+import { resolvePeriod, parsePeriodParam, nextDay, daysBetween, fetchAll } from '@/lib/report-period'
 import PeriodSelect from '../PeriodSelect'
 import PrintButton from './PrintButton'
 import SalesChart from './SalesChart'
@@ -31,20 +31,13 @@ export default async function RecapPage({ searchParams }: { searchParams: Promis
   const { supabase, businessId, businesses: ownedBusinesses } = await getBusinessContext()
   const businesses = ownedBusinesses.filter(b => b.id === businessId)
   const scopedBusinessId = businessId ?? EMPTY_BUSINESS_ID
-  const period = await resolvePeriod(supabase, scopedBusinessId, businesses, sp.p)
-  const { start, end } = period
-  const inRange = (d: string) => {
-    const a = anchorDate(d)
-    return a >= start && a <= end
-  }
-
-  const [txRes, expRes, manRes, recapRes] = await Promise.all([
+  const fetchRecapDetails = (s: string, e: string) => Promise.all([
     fetchAll<Tx>((from, to) => {
       let q = supabase
         .from('transactions')
         .select('created_at, grand_total, overpay_amount, discount_amount, payment_type, debt_status, status, items')
-        .gte('created_at', `${start}T00:00:00+07:00`)
-        .lt('created_at', `${nextDay(end)}T00:00:00+07:00`)
+        .gte('created_at', `${s}T00:00:00+07:00`)
+        .lt('created_at', `${nextDay(e)}T00:00:00+07:00`)
         .order('created_at')
         .range(from, to)
       q = q.eq('business_id', scopedBusinessId)
@@ -54,8 +47,8 @@ export default async function RecapPage({ searchParams }: { searchParams: Promis
       let q = supabase
         .from('expenses')
         .select('scope, date, category, amount, from_drawer')
-        .gte('date', start.slice(0, 7))
-        .lte('date', end)
+        .gte('date', s.slice(0, 7))
+        .lte('date', e)
         .order('date')
         .range(from, to)
       q = q.eq('business_id', scopedBusinessId)
@@ -65,15 +58,24 @@ export default async function RecapPage({ searchParams }: { searchParams: Promis
       let q = supabase
         .from('manual_summaries')
         .select('period, date, sales, expenses, overpay')
-        .gte('date', start.slice(0, 7))
-        .lte('date', end)
+        .gte('date', s.slice(0, 7))
+        .lte('date', e)
         .range(from, to)
       q = q.eq('business_id', scopedBusinessId)
       return q
     }),
-    supabase.rpc('book_recap', { p_business: scopedBusinessId, p_limit: 12 }),
   ])
-  const loadError = txRes.error ?? expRes.error ?? manRes.error ?? recapRes.error?.message
+
+  const explicit = parsePeriodParam(sp.p)
+  const [period, [txRes, expRes, manRes]] = explicit
+    ? await Promise.all([resolvePeriod(supabase, scopedBusinessId, businesses, sp.p), fetchRecapDetails(explicit.start, explicit.end)])
+    : await resolvePeriod(supabase, scopedBusinessId, businesses, sp.p).then(async p => [p, await fetchRecapDetails(p.start, p.end)] as const)
+  const { start, end } = period
+  const inRange = (d: string) => {
+    const a = anchorDate(d)
+    return a >= start && a <= end
+  }
+  const loadError = txRes.error ?? expRes.error ?? manRes.error ?? period.recapError
 
   const all = txRes.data
   const done = all.filter((t) => t.status !== 'cancelled')
@@ -177,7 +179,7 @@ export default async function RecapPage({ searchParams }: { searchParams: Promis
     const date = new Date(d + 'T00:00:00Z')
     return { key: d, label: shortDayFmt.format(date), full: dayFmt.format(date), sales }
   })
-  const periodPoints = ((recapRes.data ?? []) as Recap[]).map((r) => ({
+  const periodPoints = (period.recapRows.slice(0, 12) as Recap[]).map((r) => ({
     key: r.start_date,
     label: shortDayFmt.format(new Date(r.start_date + 'T00:00:00Z')),
     full: formatRange(r.start_date, r.end_date),

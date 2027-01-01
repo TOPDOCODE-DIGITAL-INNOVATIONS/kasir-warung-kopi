@@ -65,7 +65,8 @@ function ProductForm({ data, selectedBranch, product, onClose, onSaved, onRefres
     <MoneyInput id="product-cost" name="cost_price" defaultValue={costValue === '' ? null : Number(costValue)} onValueChange={setCostValue} required={sell} className={input} placeholder="Belum diisi" /></Field>
   async function submit(form: FormData) {
     if (processingPhoto) return
-    setPending(true); setError('')
+    setPending(true); 
+    setError('')
     try {
       form.set('image_intent', photo ? 'replace' : removePhoto ? 'remove' : 'keep')
       if (photo) {
