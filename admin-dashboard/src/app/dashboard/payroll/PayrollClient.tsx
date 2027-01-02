@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Banknote, Pencil, Plus, RotateCcw, Trash2, UserCheck, UserMinus, Users } from 'lucide-react'
 import AdminModal from '@/components/AdminModal'
 import LoadingSpinner from '@/components/LoadingSpinner'
@@ -122,10 +122,13 @@ export default function PayrollClient({ businessId, period, periodName, today, r
   )
 }
 
-/** Form dalam modal: menjalankan action, menampilkan galat, menutup saat sukses. */
+/** Form dalam modal: menjalankan action via onSubmit agar loading tampil segera di React 19. */
 function useSubmit(action: (form: FormData) => Promise<PayrollActionResult>, prepare: (form: FormData) => void, onDone: (r: PayrollActionResult) => void) {
   const [pending, setPending] = useState(false), [error, setError] = useState('')
-  async function submit(form: FormData) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (pending) return
+    const form = new FormData(event.currentTarget)
     setPending(true); setError(''); prepare(form)
     try { const result = await action(form); if (result.success) onDone(result); else setError(result.message) }
     catch { setError('Permintaan belum berhasil. Silakan coba kembali.') }
@@ -146,7 +149,7 @@ const ErrorText = ({ error }: { error: string }) => error ? <Notice tone="error"
 function EmployeeModal({ businessId, employee, onClose, onDone }: { businessId: string; employee: Employee | null; onClose: () => void; onDone: (r: PayrollActionResult) => void }) {
   const { pending, error, submit } = useSubmit(saveEmployee, form => { form.set('business_id', businessId); form.set('id', employee?.id ?? '') }, onDone)
   return <AdminModal title={employee ? 'Ubah Pegawai' : 'Tambah Pegawai'} description="Gaji pokok dipakai sebagai nominal awal saat mencatat pembayaran." pending={pending} onClose={onClose}>
-    <form action={submit} className="space-y-4 p-5">
+    <form onSubmit={submit} aria-busy={pending} className="space-y-4 p-5">
       <fieldset disabled={pending} className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div><label htmlFor="emp-name" className="mb-1 block text-sm font-medium text-gray-700">Nama</label>
@@ -174,7 +177,7 @@ function PayModal({ businessId, employee, period, periodName, today, onClose, on
     form.set('business_id', businessId); form.set('payment_id', paymentId); form.set('employee_id', employee.id); form.set('period', period)
   }, onDone)
   return <AdminModal title={`Bayar Gaji ${employee.name}`} description={`Periode ${periodName}. Tercatat sebagai pengeluaran bulanan "Gaji Karyawan".`} pending={pending} onClose={onClose}>
-    <form action={submit} className="space-y-4 p-5">
+    <form onSubmit={submit} aria-busy={pending} className="space-y-4 p-5">
       <fieldset disabled={pending} className="space-y-4">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div><label htmlFor="pay-amount" className="mb-1 block text-sm font-medium text-gray-700">Nominal dibayar</label>
@@ -194,7 +197,7 @@ function PayModal({ businessId, employee, period, periodName, today, onClose, on
 function CancelModal({ businessId, payment, periodName, onClose, onDone }: { businessId: string; payment: SalaryPayment; periodName: string; onClose: () => void; onDone: (r: PayrollActionResult) => void }) {
   const { pending, error, submit } = useSubmit(cancelSalary, form => { form.set('business_id', businessId); form.set('payment_id', payment.id) }, onDone)
   return <AdminModal title="Batalkan Pembayaran Gaji" description="Gunakan jika nominal atau pegawai salah, lalu catat ulang." pending={pending} onClose={onClose}>
-    <form action={submit} className="space-y-4 p-5">
+    <form onSubmit={submit} aria-busy={pending} className="space-y-4 p-5">
       <p className="text-sm text-gray-700">Batalkan gaji <strong>{payment.employee_name}</strong> periode <strong>{periodName}</strong> sebesar <strong>{rupiah(payment.amount)}</strong>?</p>
       <p className="text-sm text-gray-600">Pengeluaran &quot;Gaji Karyawan&quot; yang terkait ikut dihapus dari daftar dan rekap.</p>
       <ErrorText error={error} />
@@ -206,7 +209,7 @@ function CancelModal({ businessId, payment, periodName, onClose, onDone }: { bus
 function DeleteModal({ businessId, employee, onClose, onDone }: { businessId: string; employee: Employee; onClose: () => void; onDone: (r: PayrollActionResult) => void }) {
   const { pending, error, submit } = useSubmit(deleteEmployee, form => { form.set('business_id', businessId); form.set('id', employee.id) }, onDone)
   return <AdminModal title="Hapus Pegawai" description="Hanya untuk pegawai yang belum pernah digaji, misalnya salah input." pending={pending} onClose={onClose}>
-    <form action={submit} className="space-y-4 p-5">
+    <form onSubmit={submit} aria-busy={pending} className="space-y-4 p-5">
       <p className="text-sm text-gray-700">Hapus <strong>{employee.name}</strong> dari daftar pegawai?</p>
       <ErrorText error={error} />
       <Footer pending={pending} onClose={onClose} label="Hapus Pegawai" pendingLabel="Menghapus..." danger />

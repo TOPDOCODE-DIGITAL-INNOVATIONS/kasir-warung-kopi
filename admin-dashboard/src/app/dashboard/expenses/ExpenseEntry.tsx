@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { usePendingRefresh } from '@/hooks/usePendingRefresh'
 import LoadingSpinner from '@/components/LoadingSpinner'
 import { Plus, Trash2 } from 'lucide-react'
@@ -15,7 +15,7 @@ import { EXPENSE_CATEGORIES, PRODUCT_EXPENSE_CATEGORY } from '../../../../../sha
 import { expenseNoteSuggestions } from '../../../../../shared/expense-products'
 
 const input = 'rounded-xl border border-gray-200 bg-gray-50/60 px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 transition-colors hover:border-gray-300 focus:border-blue-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100 w-full'
-const primary = 'rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors'
+const primary = 'inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors'
 type Line = { id: string; product: ExpenseProduct | null; quantity: string; unit: string; category: string; note: string }
 type Scope = keyof typeof EXPENSE_CATEGORIES
 const line = (): Line => ({ id: crypto.randomUUID(), product: null, quantity: '', unit: '', category: 'Lain-lain', note: '' })
@@ -41,8 +41,10 @@ function ExpenseModal({ businessId, recentNotes, onClose, onSaved }: {
     setRows(current => current.map(row => EXPENSE_CATEGORIES[next].includes(row.category)
       ? row : { ...row, category: row.product ? PRODUCT_EXPENSE_CATEGORY : 'Lain-lain' }))
   }
-  async function submit(form: FormData) {
-    if (!options) return
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!options || pending) return
+    const form = new FormData(event.currentTarget)
     setPending(true); setError('')
     form.set('operation_id', operation); form.set('business_id', businessId); form.set('scope', scope); form.set('date', date)
     form.set('lines', JSON.stringify(rows.map(row => ({ id: row.id, product_id: row.product?.id ?? null,
@@ -54,7 +56,7 @@ function ExpenseModal({ businessId, recentNotes, onClose, onSaved }: {
     finally { setPending(false) }
   }
   return <AdminModal title="Tambah Pengeluaran" description="Satu form dapat memuat beberapa produk atau Lain-lain. Setiap baris menjadi satu catatan pengeluaran." wide pending={pending} onClose={onClose}>
-    <form action={submit} className="space-y-5 p-5">
+    <form onSubmit={submit} aria-busy={pending} className="space-y-5 p-5">
       <fieldset disabled={pending || !options} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-3">
           <label className="space-y-2 text-sm text-gray-700"><span>Jenis pengeluaran</span><select value={scope} onChange={event => changeScope(event.target.value as Scope)} className={input}><option value="daily">Harian</option><option value="monthly">Bulanan</option></select></label>
@@ -106,7 +108,7 @@ function ExpenseModal({ businessId, recentNotes, onClose, onSaved }: {
         <p className="text-xs text-gray-500">Pengeluaran admin dicatat di luar laci shift kasir.</p>
       </fieldset>
       {error && <p role="alert" className="rounded-xl border border-red-100 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4"><p className="text-sm text-gray-700">Total: <strong>{rupiah(total)}</strong></p><div className="flex gap-3"><button type="button" disabled={pending} onClick={onClose} className="rounded-xl border border-gray-200 px-4 py-2 text-sm text-gray-700">Batal</button><button type="submit" disabled={pending || !options} className={primary}>{pending && <LoadingSpinner className="mr-2" />}{pending ? 'Menyimpan...' : 'Simpan Pengeluaran'}</button></div></div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 pt-4"><p className="text-sm text-gray-700">Total: <strong>{rupiah(total)}</strong></p><div className="flex gap-3"><button type="button" disabled={pending} onClick={onClose} className="rounded-xl border border-gray-200 px-4 py-2 text-sm text-gray-700">Batal</button><button type="submit" disabled={pending || !options} className={primary}>{pending && <LoadingSpinner />}{pending ? 'Menyimpan...' : 'Simpan Pengeluaran'}</button></div></div>
     </form>
   </AdminModal>
 }

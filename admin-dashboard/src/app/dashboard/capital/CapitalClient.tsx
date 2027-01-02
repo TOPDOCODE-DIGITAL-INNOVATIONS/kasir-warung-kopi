@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useState, type FormEvent } from 'react'
 import { PiggyBank, Pencil, Plus, Trash2 } from 'lucide-react'
 import AdminModal from '@/components/AdminModal'
 import DataPanel from '@/components/DataPanel'
@@ -17,24 +17,31 @@ const input = ui.inputBare
 
 export default function CapitalClient({ businessId, entries, today }: { businessId: string; entries: CapitalEntry[]; today: string }) {
   const [editing, setEditing] = useState<CapitalEntry | 'new' | null>(null)
-  const [pending, startTransition] = useTransition()
+  const [pending, setPending] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const total = entries.reduce((s, e) => s + Number(e.amount), 0)
   const current = editing === 'new' ? null : editing
 
-  function run(fn: () => Promise<void>, id: string | null = null) {
+  async function run(fn: () => Promise<void>, id: string | null = null) {
+    if (pending) return
     setError(null)
     setBusyId(id)
-    startTransition(async () => {
-      try {
-        await fn()
-      } catch (e) {
-        setError(e instanceof Error ? e.message : String(e))
-      } finally {
-        setBusyId(null)
-      }
-    })
+    setPending(true)
+    try {
+      await fn()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e))
+    } finally {
+      setPending(false)
+      setBusyId(null)
+    }
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fd = new FormData(event.currentTarget)
+    void run(async () => { await saveCapital(fd); setEditing(null) })
   }
 
   return (
@@ -108,7 +115,8 @@ export default function CapitalClient({ businessId, entries, today }: { business
           onClose={() => setEditing(null)}
         >
           <form
-            action={(fd) => run(async () => { await saveCapital(fd); setEditing(null) })}
+            onSubmit={handleSubmit}
+            aria-busy={pending}
             className="space-y-4 p-5"
           >
             <input type="hidden" name="business_id" value={businessId} />

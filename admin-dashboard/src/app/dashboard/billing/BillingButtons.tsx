@@ -1,6 +1,6 @@
 'use client'
 
-import { useActionState, useTransition, useState } from 'react'
+import { useActionState, useState } from 'react'
 import SubmitButton from '@/components/SubmitButton'
 import LoadingSpinner from '@/components/LoadingSpinner'
 import { startCheckout, type BillingActionState } from './actions'
@@ -35,8 +35,15 @@ export function BillingActionButton({ action, label, pendingLabel, danger = fals
 }) {
   const [state, setState] = useState(idle)
   const [confirming, setConfirming] = useState(false)
-  const [pending, startTransition] = useTransition()
-  const run = () => startTransition(async () => { setConfirming(false); setState(await action()) })
+  const [pending, setPending] = useState(false)
+  const run = async () => {
+    if (pending) return
+    setConfirming(false)
+    setPending(true)
+    try { setState(await action()) }
+    catch { setState({ status: 'error', message: 'Permintaan belum berhasil. Silakan coba lagi.' }) }
+    finally { setPending(false) }
+  }
   const base = 'inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-colors disabled:opacity-50 '
   const tone = danger ? 'border border-red-200 text-red-700 hover:bg-red-50' : 'border border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
 

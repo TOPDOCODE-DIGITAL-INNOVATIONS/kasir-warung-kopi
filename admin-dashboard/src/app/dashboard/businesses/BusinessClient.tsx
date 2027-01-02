@@ -4,7 +4,7 @@ import LoadingSpinner from '@/components/LoadingSpinner'
 import DataPanel from '@/components/DataPanel'
 import { useDataLoading } from '@/components/DataLoadingContext'
 
-import { useState, useTransition } from 'react'
+import { useState, type FormEvent } from 'react'
 import { addBusiness, updateBusiness, deleteBusiness, regenerateSyncToken } from './actions'
 import { Plus, Edit, Trash2, Copy, Eye, EyeOff, RotateCw, Check, Link2, ExternalLink, Server, Store } from 'lucide-react'
 import Tooltip from '@/components/Tooltip'
@@ -56,7 +56,7 @@ export default function BusinessClient({
 }) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [isAdding, setIsAdding] = useState(initialBusinesses.length === 0)
-  const [loading, startTransition] = useTransition()
+  const [loading, setLoading] = useState(false)
   const routePending = useDataLoading()
   const [operationKey, setOperationKey] = useState('save')
   const [shownToken, setShownToken] = useState<string | null>(null)
@@ -64,14 +64,26 @@ export default function BusinessClient({
 
   const editing = editingId ? initialBusinesses.find((b) => b.id === editingId) : undefined
 
-  function run(fn: () => Promise<void>, key = 'save') {
+  async function run(fn: () => Promise<void>, key = 'save') {
+    if (loading) return
     setOperationKey(key)
     setError(null)
-    return new Promise<void>(resolve => {
-      startTransition(async () => {
-        try { await fn() } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
-        finally { resolve() }
-      })
+    setLoading(true)
+    try { await fn() } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    finally { setLoading(false) }
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const formData = new FormData(event.currentTarget)
+    void run(async () => {
+      if (editing) {
+        await updateBusiness(editing.id, formData)
+        setEditingId(null)
+      } else {
+        await addBusiness(formData)
+        setIsAdding(false)
+      }
     })
   }
 
@@ -114,17 +126,8 @@ export default function BusinessClient({
           <div className="border-b border-gray-100 bg-gray-50/70 px-5 py-5 sm:px-6">
             <form
               key={editingId ?? 'new'}
-              action={(formData) =>
-                run(async () => {
-                  if (editing) {
-                    await updateBusiness(editing.id, formData)
-                    setEditingId(null)
-                  } else {
-                    await addBusiness(formData)
-                    setIsAdding(false)
-                  }
-                })
-              }
+              onSubmit={handleSubmit}
+              aria-busy={loading && operationKey === 'save'}
               className="grid max-w-3xl gap-4 sm:grid-cols-2"
             >
               <p className="text-sm font-semibold text-gray-900 sm:col-span-2">{editing ? `Ubah cabang ${editing.name}` : 'Cabang baru'}</p>

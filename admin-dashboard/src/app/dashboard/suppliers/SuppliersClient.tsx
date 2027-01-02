@@ -11,7 +11,7 @@ import { saveSupplier, setSupplierStatus } from './actions'
 import SupplierDetails from './SupplierDetails'
 import type { Supplier } from './types'
 
-const primary = 'rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors'
+const primary = 'inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50 transition-colors'
 const secondary = 'rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50'
 const input = 'rounded-xl border border-gray-200 bg-gray-50/60 px-3 py-2.5 text-sm text-gray-900 placeholder:text-gray-400 transition-colors hover:border-gray-300 focus:border-blue-400 focus:bg-white focus:outline-none focus:ring-4 focus:ring-blue-100 mt-1 w-full'
 const fields = [
@@ -90,7 +90,7 @@ function SupplierForm({ supplier, statusOnly, onClose, onSaved }: {
         <div className="flex flex-wrap justify-end gap-3 border-t border-gray-100 pt-4">
           <button type="button" onClick={onClose} disabled={pending} className={secondary}>Batal</button>
           <button type="submit" disabled={pending} className={primary}>
-            {pending && <LoadingSpinner className="mr-2" />}{statusOnly ? statusLabel : 'Simpan Supplier'}
+            {pending && <LoadingSpinner />}{pending ? 'Menyimpan...' : statusOnly ? statusLabel : 'Simpan Supplier'}
           </button>
         </div>
       </form>

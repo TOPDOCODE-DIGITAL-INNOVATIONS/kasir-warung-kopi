@@ -4,7 +4,7 @@ import LoadingSpinner from '@/components/LoadingSpinner'
 import DataPanel from '@/components/DataPanel'
 import { useDataLoading } from '@/components/DataLoadingContext'
 
-import { useState, useTransition } from 'react'
+import { useState, type FormEvent } from 'react'
 import { Edit, Trash2 } from 'lucide-react'
 import { rupiah } from '@/lib/format'
 import { formatMoney, parseMoney } from '@/lib/money'
@@ -82,7 +82,7 @@ export default function HistoryClient({
 }) {
   const [period, setPeriod] = useState<'day' | 'month'>('month')
   const [editing, setEditing] = useState<Entry | null>(null)
-  const [loading, startTransition] = useTransition()
+  const [loading, setLoading] = useState(false)
   const routePending = useDataLoading()
   const [operationKey, setOperationKey] = useState('save')
   const [error, setError] = useState<string | null>(null)
@@ -93,15 +93,25 @@ export default function HistoryClient({
 
   const activePeriod = editing?.period ?? period
 
-  function run(fn: () => Promise<void>, key = 'save') {
+  async function run(fn: () => Promise<void>, key = 'save') {
+    if (loading) return
     setOperationKey(key)
     setError(null)
     setSaved(null)
-    return new Promise<void>(resolve => {
-      startTransition(async () => {
-        try { await fn() } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
-        finally { resolve() }
-      })
+    setLoading(true)
+    try { await fn() } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    finally { setLoading(false) }
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const formData = new FormData(event.currentTarget)
+    void run(async () => {
+      await saveSummary(formData)
+      setSaved(`Tersimpan: ${formatPeriod({ period: activePeriod, date: String(formData.get('date')) })}`)
+      setEditing(null)
+      setFormKey((k) => k + 1)
+      setPickedDate('')
     })
   }
 
@@ -120,15 +130,8 @@ export default function HistoryClient({
 
         <form
           key={editing?.id ?? `new-${activePeriod}-${formKey}`}
-          action={(formData) =>
-            run(async () => {
-              await saveSummary(formData)
-              setSaved(`Tersimpan: ${formatPeriod({ period: activePeriod, date: String(formData.get('date')) })}`)
-              setEditing(null)
-              setFormKey((k) => k + 1)
-              setPickedDate('')
-            })
-          }
+          onSubmit={handleSubmit}
+          aria-busy={loading && operationKey === 'save'}
           className="space-y-4"
         >
           <input type="hidden" name="period" value={activePeriod} />

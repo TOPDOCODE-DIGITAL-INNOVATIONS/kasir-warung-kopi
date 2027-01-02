@@ -4,7 +4,7 @@ import LoadingSpinner from '@/components/LoadingSpinner'
 import DataPanel from '@/components/DataPanel'
 import { useDataLoading } from '@/components/DataLoadingContext'
 
-import { useState, useTransition } from 'react'
+import { useState, type FormEvent } from 'react'
 import { CalendarClock, Trash2 } from 'lucide-react'
 import { bookPeriod, describeRule, formatRange, SINCE_BEGINNING, type BookRule } from '@/lib/book-period'
 import { saveBookRule, deleteBookRule } from './actions'
@@ -23,19 +23,26 @@ export default function BookRulesClient({
   today: string
 }) {
   const [openFor, setOpenFor] = useState<string | null>(null)
-  const [loading, startTransition] = useTransition()
+  const [loading, setLoading] = useState(false)
   const routePending = useDataLoading()
   const [operationKey, setOperationKey] = useState('save')
   const [error, setError] = useState<string | null>(null)
 
-  function run(fn: () => Promise<void>, key = 'save') {
+  async function run(fn: () => Promise<void>, key = 'save') {
+    if (loading) return
     setOperationKey(key)
     setError(null)
-    return new Promise<void>(resolve => {
-      startTransition(async () => {
-        try { await fn() } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
-        finally { resolve() }
-      })
+    setLoading(true)
+    try { await fn() } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    finally { setLoading(false) }
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fd = new FormData(event.currentTarget)
+    void run(async () => {
+      await saveBookRule(fd)
+      setOpenFor(null)
     })
   }
 
@@ -80,12 +87,8 @@ export default function BookRulesClient({
 
               {openFor === b.id && (
                 <form
-                  action={(fd) =>
-                    run(async () => {
-                      await saveBookRule(fd)
-                      setOpenFor(null)
-                    })
-                  }
+                  onSubmit={handleSubmit}
+                  aria-busy={loading && operationKey === 'save'}
                   className="grid grid-cols-1 items-end gap-3 rounded-xl bg-gray-50/80 p-4 ring-1 ring-gray-100 sm:grid-cols-3"
                 >
                   <input type="hidden" name="business_id" value={b.id} />
